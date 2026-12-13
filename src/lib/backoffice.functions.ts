@@ -187,6 +187,86 @@ export const listPublicPanchayaths = createServerFn({ method: "GET" })
   });
 
 export const getStaffProfileDetails = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
+    // 1. Fetch auth metadata (address, preferences, etc.)
+    const { data: authData, error: authError } = await supabaseAdmin.auth.admin.getUserById(
+      context.userId
+    );
+    if (authError || !authData.user) {
+      throw new Error("Could not load user account details.");
+    }
+
+    const meta = authData.user.user_metadata || {};
+
+    // 2. Fetch staff member record with joined location & primary category
+    const { data: staffMember } = await supabaseAdmin
+      .from("staff_members")
+      .select(`
+        id,
+        is_active,
+        ward_number,
+        created_at,
+        panchayaths (
+          id,
+          name,
+          district
+        ),
+        job_categories (
+          id,
+          name
+        )
+      `)
+      .eq("user_id", context.userId)
+      .maybeSingle();
+
+    // 3. Fetch profile row
+    const { data: profile } = await supabaseAdmin
+      .from("profiles")
+      .select("full_name, mobile_number, date_of_birth")
+      .eq("user_id", context.userId)
+      .maybeSingle();
+
+    // 4. Resolve selected category IDs into names
+    let resolvedCategories: string[] = [];
+    if (Array.isArray(meta.job_preferences) && meta.job_preferences.length > 0) {
+      const { data: categories } = await supabaseAdmin
+        .from("job_categories")
+        .select("id, name")
+        .in("id", meta.job_preferences);
+
+      if (categories) {
+        resolvedCategories = categories.map((c) => c.name);
+      }
+    }
+
+    return {
+      full_name: profile?.full_name || meta.full_name || "",
+      mobile_number: profile?.mobile_number || "",
+      email: authData.user.email || "",
+      whatsapp_number: meta.whatsapp_number || "",
+      date_of_birth: profile?.date_of_birth || "",
+      marital_status: meta.marital_status || "",
+      education: meta.education || "",
+      full_address: meta.full_address || "",
+      district: (staffMember?.panchayaths as any)?.district || meta.district || "",
+      panchayath_name: (staffMember?.panchayaths as any)?.name || "",
+      ward_number: staffMember?.ward_number || "",
+      primary_category: (staffMember?.job_categories as any)?.name || "",
+      selected_categories: resolvedCategories,
+      work_mode: meta.work_mode || "",
+      available_device: meta.available_device || "",
+      internet_facility: meta.internet_facility || "",
+      daily_availability: meta.daily_availability || "",
+      previous_experience: meta.previous_experience || "",
+      payment_preference: meta.payment_preference || "",
+      is_active: staffMember?.is_active ?? true,
+      joined_date: staffMember?.created_at || "",
+    };
+  });
+
 
 
 
