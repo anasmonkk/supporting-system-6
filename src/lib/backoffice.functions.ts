@@ -203,7 +203,87 @@ export const getStaffProfileDetails = createServerFn({ method: "GET" })
 
     const meta = (authData.user.user_metadata || {}) as Record<string, any>;
 
-    export const updateStaffOwnProfile = createServerFn({ method: "POST" })
+    // 2. Fetch staff member record with location and primary category
+    const { data: staffMember } = await supabaseAdmin
+      .from("staff_members")
+      .select(`
+        user_id,
+        is_active,
+        ward_number,
+        created_at,
+        panchayaths (
+          id,
+          name,
+          district
+        ),
+        job_categories (
+          id,
+          name
+        )
+      `)
+      .eq("user_id", context.userId)
+      .maybeSingle();
+
+    // 3. Fetch profile row
+    const { data: profile } = await supabaseAdmin
+      .from("profiles")
+      .select("full_name, mobile_number, date_of_birth")
+      .eq("user_id", context.userId)
+      .maybeSingle();
+
+    const CATEGORY_NAMES: Record<string, string> = {
+      accounts: "അക്കൗണ്ട്സ് / Accounts",
+      data_entry: "ഡാറ്റ എൻട്രി / Data Entry",
+      tele_calling: "ടെലി കോളിംഗ് / Tele-Calling",
+      product_promo: "ഉൽപ്പന്ന പ്രമോഷൻ / Product Promotion",
+      customer_support: "കസ്റ്റമർ സപ്പോർട്ട് / Customer Support",
+      complaints: "പരാതി കൈകാര്യം ചെയ്യൽ / Complaint Handling",
+      online_office: "ഓൺലൈൻ ഓഫീസ് ജോലി / Online Office Work",
+      social_media: "സോഷ്യൽ മീഡിയ പ്രമോഷൻ / Social Media Promotion",
+      field_work: "ഫീൽഡ് വർക്ക് / Field Work",
+    };
+
+    const rawPreferences = Array.isArray(meta["job_preferences"])
+      ? (meta["job_preferences"] as string[])
+      : [];
+
+    const resolvedCategories = rawPreferences.map(
+      (slug) => CATEGORY_NAMES[slug] || slug
+    );
+
+    const panchayathData = staffMember?.panchayaths as
+      | { id: string; name: string; district: string }
+      | undefined;
+    const categoryData = staffMember?.job_categories as
+      | { id: string; name: string }
+      | undefined;
+
+    return {
+      full_name: profile?.full_name || meta["full_name"] || "",
+      mobile_number: profile?.mobile_number || "",
+      email: authData.user.email || "",
+      whatsapp_number: meta["whatsapp_number"] || "",
+      date_of_birth: profile?.date_of_birth || "",
+      marital_status: meta["marital_status"] || "",
+      education: meta["education"] || "",
+      full_address: meta["full_address"] || "",
+      district: meta["district"] || panchayathData?.district || "",
+      panchayath_name: panchayathData?.name || "",
+      ward_number: staffMember?.ward_number ? String(staffMember.ward_number) : "",
+      selected_categories: resolvedCategories,
+      primary_category: categoryData?.name || "",
+      work_mode: meta["work_mode"] || "",
+      available_device: meta["available_device"] || "",
+      internet_facility: meta["internet_facility"] || "",
+      daily_availability: meta["daily_availability"] || "",
+      previous_experience: meta["previous_experience"] || "",
+      payment_preference: meta["payment_preference"] || "",
+      is_active: staffMember?.is_active ?? true,
+      created_at: staffMember?.created_at || authData.user.created_at,
+    };
+  });
+
+export const updateStaffOwnProfile = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: {
     full_address: string;
@@ -216,18 +296,44 @@ export const getStaffProfileDetails = createServerFn({ method: "GET" })
     daily_availability: string;
     previous_experience: string;
     payment_preference: string;
-    job_preferences: string[];
   }) => input)
   .handler(async ({ data, context }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
-    // Fetch existing user metadata
     const { data: authData, error: authError } = await supabaseAdmin.auth.admin.getUserById(
       context.userId
     );
     if (authError || !authData.user) {
       throw new Error("Could not find user account.");
     }
+
+    const currentMeta = (authData.user.user_metadata || {}) as Record<string, any>;
+
+    const { error: updateError } = await supabaseAdmin.auth.admin.updateUserById(
+      context.userId,
+      {
+        user_metadata: {
+          ...currentMeta,
+          full_address: data.full_address,
+          whatsapp_number: data.whatsapp_number,
+          marital_status: data.marital_status,
+          education: data.education,
+          work_mode: data.work_mode,
+          available_device: data.available_device,
+          internet_facility: data.internet_facility,
+          daily_availability: data.daily_availability,
+          previous_experience: data.previous_experience,
+          payment_preference: data.payment_preference,
+        },
+      }
+    );
+
+    if (updateError) {
+      throw new Error("Failed to update profile. Please try again.");
+    }
+
+    return { ok: true };
+  });
 
     const currentMeta = authData.user.user_metadata || {};
 
