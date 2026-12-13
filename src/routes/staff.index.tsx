@@ -11,6 +11,7 @@ import {
   type WalletTransactionItem,
 } from "@/lib/jobs.functions";
 import type { StaffWorkStatus } from "@/lib/jobs.types";
+import { getStaffProfileDetails } from "@/lib/backoffice.functions";
 
 import { supabase } from "@/integrations/supabase/client";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
