@@ -561,22 +561,25 @@ export const signInWithMobile = createServerFn({ method: "POST" })
     const invalidCredentials = new Error("Mobile number or password is incorrect.");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { mobileLoginAuthEmail, matchesIndianMobile } = await import("./mobile-auth.server");
+
     const { data: profile, error: profileError } = await supabaseAdmin
       .from("profiles")
       .select("user_id, is_active")
       .eq("mobile_number", data.mobile_number)
       .maybeSingle();
-    if (profileError || !profile?.is_active) throw invalidCredentials;
+
+    if (profileError || !profile) throw invalidCredentials;
 
     const { data: identity, error: identityError } = await supabaseAdmin.auth.admin.getUserById(
       profile.user_id,
     );
-    const authUser = identity.user;
+    const authUser = identity?.user;
     if (identityError || !authUser || !matchesIndianMobile(authUser.phone, data.mobile_number)) {
       throw invalidCredentials;
     }
 
-     let loginEmail = authUser.email;
+    // Verify password via client sign-in
+    let loginEmail = authUser.email;
     if (!loginEmail) {
       loginEmail = mobileLoginAuthEmail(data.mobile_number);
       const { error: emailError } = await supabaseAdmin.auth.admin.updateUserById(profile.user_id, {
@@ -585,7 +588,6 @@ export const signInWithMobile = createServerFn({ method: "POST" })
       });
       if (emailError) throw invalidCredentials;
     } else if (!authUser.email_confirmed_at) {
-      // Auto-confirm registered email so Supabase Auth allows password login
       await supabaseAdmin.auth.admin.updateUserById(profile.user_id, {
         email_confirm: true,
       });
@@ -597,6 +599,38 @@ export const signInWithMobile = createServerFn({ method: "POST" })
 
     const authClient = createClient<Database>(url, key, {
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    });
+
+    const { data: sessionData, error: sessionError } = await authClient.auth.signInWithPassword({
+      email: loginEmail,
+      password: data.password,
+    });
+    if (sessionError || !sessionData.session) throw invalidCredentials;
+
+    // Check staff approval status
+    const { data: staffMember } = await supabaseAdmin
+      .from("staff_members")
+      .select("approval_status, is_active")
+      .eq("user_id", profile.user_id)
+      .maybeSingle();
+
+    if (staffMember?.approval_status === "pending") {
+      throw new Error(
+        "നിങ്ങളുടെ രജിസ്ട്രേഷൻ അഡ്മിൻ പരിശോധനയിലാണ്. അനുമതി ലഭിച്ച ശേഷം ലോഗിൻ ചെയ്യുക. (Your registration is pending admin approval. You will be able to log in once verified by an administrator.)"
+      );
+    }
+
+    if (!profile.is_active || (staffMember && !staffMember.is_active)) {
+      throw new Error("Your account has been deactivated. Please contact an administrator.");
+    }
+
+    return {
+      access_token: sessionData.session.access_token,
+      refresh_token: sessionData.session.refresh_token,
+      user_id: profile.user_id,
+    };
+  });
+
       global: {
         fetch: (input, init) => {
           const headers = new Headers(init?.headers);
