@@ -263,7 +263,7 @@ function ClaimedJobCard({
         </div>
       </CardContent>
 
-               <CardFooter className="pt-2">
+                     <CardFooter className="pt-2">
         <Button
           className="w-full"
           size="sm"
@@ -272,16 +272,15 @@ function ClaimedJobCard({
         >
           {isClaiming ? (
             <>
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
               Claiming...
             </>
-          ) : remainingSlots === 0 ? (
-            "No Slots Available"
           ) : (
-            "Claim Job"
+            "Interested (Claim Slot)"
           )}
         </Button>
       </CardFooter>
+
 
 
     </Card>
