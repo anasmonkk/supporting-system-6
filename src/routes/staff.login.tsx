@@ -35,20 +35,23 @@ function StaffLoginPage() {
   const signInMobile = useServerFn(signInWithMobile);
   const resetPassword = useServerFn(resetStaffPasswordWithDob);
   const registerFn = useServerFn(registerStaffProfile);
-
-  // Fetch Panchayaths for registration
   const fetchPanchayaths = useServerFn(listPublicPanchayaths);
+
   const [panchayaths, setPanchayaths] = useState<Array<{ id: string; name: string; district: string }>>([]);
   const [loadingPanchayaths, setLoadingPanchayaths] = useState(false);
+  const [panchayathLoadError, setPanchayathLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
     setLoadingPanchayaths(true);
+    setPanchayathLoadError(null);
     fetchPanchayaths()
       .then((data) => {
         if (active) setPanchayaths(data);
       })
-      .catch(() => {})
+      .catch(() => {
+        if (active) setPanchayathLoadError("Could not load Panchayaths. Please refresh and try again.");
+      })
       .finally(() => {
         if (active) setLoadingPanchayaths(false);
       });
@@ -56,16 +59,6 @@ function StaffLoginPage() {
       active = false;
     };
   }, [fetchPanchayaths]);
-
-  const [activeTab, setActiveTab] = useState<"login" | "register">("login");
-  // ... rest of the existing state and form logic
-
-
-function StaffLoginPage() {
-  const navigate = useNavigate();
-  const signInMobile = useServerFn(signInWithMobile);
-  const resetPassword = useServerFn(resetStaffPasswordWithDob);
-  const registerFn = useServerFn(registerStaffProfile);
 
   const [activeTab, setActiveTab] = useState<"login" | "register">("login");
 
@@ -487,10 +480,20 @@ Preferences: ${form.job_preferences.join(", ")}`;
             district: matched?.district || form.district,
           });
         }}
-        disabled={loadingPanchayaths}
+        disabled={loadingPanchayaths || Boolean(panchayathLoadError) || panchayaths.length === 0}
       >
         <SelectTrigger>
-          <SelectValue placeholder={loadingPanchayaths ? "Loading..." : "Select Panchayath"} />
+          <SelectValue
+            placeholder={
+              loadingPanchayaths
+                ? "Loading Panchayaths..."
+                : panchayathLoadError
+                  ? "Panchayaths unavailable"
+                  : panchayaths.length === 0
+                    ? "No active Panchayaths"
+                    : "Select Panchayath"
+            }
+          />
         </SelectTrigger>
         <SelectContent>
           {panchayaths.map((p) => (
@@ -500,6 +503,16 @@ Preferences: ${form.job_preferences.join(", ")}`;
           ))}
         </SelectContent>
       </Select>
+      {panchayathLoadError && (
+        <p role="alert" className="text-sm text-destructive">
+          {panchayathLoadError}
+        </p>
+      )}
+      {!loadingPanchayaths && !panchayathLoadError && panchayaths.length === 0 && (
+        <p role="status" className="text-sm text-muted-foreground">
+          No active Panchayaths are available yet. Please contact an administrator.
+        </p>
+      )}
     </div>
 
     {/* Ward Number */}
