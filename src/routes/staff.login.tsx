@@ -63,6 +63,18 @@ function StaffLoginPage() {
 
   const [activeTab, setActiveTab] = useState<"login" | "register">("login");
 
+const fetchCategories = useServerFn(listPublicJobCategories);
+const [categoriesList, setCategoriesList] = useState<{ id: string; label: string }[]>([]);
+
+useEffect(() => {
+  fetchCategories()
+    .then((cats) => {
+      if (cats && cats.length > 0) setCategoriesList(cats);
+    })
+    .catch(() => {});
+}, []);
+
+  
   // Sign In State
   const [mobile, setMobile] = useState("");
   const [password, setPassword] = useState("");
