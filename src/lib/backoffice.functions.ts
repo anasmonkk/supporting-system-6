@@ -98,6 +98,7 @@ export const resetStaffPasswordWithDob = createServerFn({ method: "POST" })
   });
 
 export const listPublicJobCategories = createServerFn({ method: "GET" }).handler(async () => {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const { data, error } = await supabaseAdmin
     .from("job_categories")
     .select("id, name, description")
@@ -108,83 +109,11 @@ export const listPublicJobCategories = createServerFn({ method: "GET" }).handler
     throw new Error(error.message || "Failed to fetch categories.");
   }
 
-  return (data || []).map((cat) => ({
+  return (data || []).map((cat: { id: string; name: string; description: string | null }) => ({
     id: cat.id,
     label: cat.description ? `${cat.name} (${cat.description})` : cat.name,
   }));
 });
-
-
-// 1. Edit Staff Member
-export const updateStaffMember = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator((input) => staffEditSchema.parse(input))
-  .handler(async ({ data, context }) => {
-    await assertStaffManager(context.supabase, context.userId);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-
-    const [{ data: panchayath }, { data: ward }, { data: category }] = await Promise.all([
-      context.supabase
-        .from("panchayaths")
-        .select("id")
-        .eq("id", data.panchayath_id)
-        .eq("is_active", true)
-        .maybeSingle(),
-      context.supabase
-        .from("wards")
-        .select("id, panchayath_id")
-        .eq("id", data.ward_id)
-        .eq("is_active", true)
-        .maybeSingle(),
-      context.supabase
-        .from("job_categories")
-        .select("id")
-        .eq("id", data.job_category_id)
-        .eq("is_active", true)
-        .maybeSingle(),
-    ]);
-
-    if (!panchayath || !ward || ward.panchayath_id !== panchayath.id || !category) {
-      throw new Error("Choose an active panchayath, its ward, and an active job category.");
-    }
-
-    const { error: profileError } = await supabaseAdmin
-      .from("profiles")
-      .update({
-        full_name: data.full_name,
-        date_of_birth: data.date_of_birth,
-      })
-      .eq("user_id", data.user_id);
-    if (profileError) throw new Error("Could not update staff profile.");
-
-    const { error: staffError } = await supabaseAdmin
-      .from("staff_members")
-      .update({
-        panchayath_id: data.panchayath_id,
-        ward_id: data.ward_id,
-        job_category_id: data.job_category_id,
-      })
-      .eq("user_id", data.user_id);
-    if (staffError) throw new Error("Could not update staff assignment.");
-
-    return { ok: true };
-  });
-
-export const listPublicPanchayaths = createServerFn({ method: "GET" })
-  .handler(async () => {
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data, error } = await supabaseAdmin
-      .from("panchayaths")
-      .select("id, name, district")
-      .eq("is_active", true)
-      .order("name", { ascending: true });
-
-    if (error) {
-      throw new Error("Failed to load panchayaths.");
-    }
-
-    return data ?? [];
-  });
 
 export const getStaffProfileDetails = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -199,13 +128,13 @@ export const getStaffProfileDetails = createServerFn({ method: "GET" })
       throw new Error("Could not load user account details.");
     }
 
-    const meta = authData.user.user_metadata || {};
+    const meta = (authData.user.user_metadata || {}) as Record<string, any>;
 
-    // 2. Fetch staff member record with joined location & primary category
+    // 2. Fetch staff member record with joined location & primary category (using user_id, NOT id)
     const { data: staffMember } = await supabaseAdmin
       .from("staff_members")
       .select(`
-        id,
+        user_id,
         is_active,
         ward_number,
         created_at,
@@ -229,39 +158,66 @@ export const getStaffProfileDetails = createServerFn({ method: "GET" })
       .eq("user_id", context.userId)
       .maybeSingle();
 
-    // 4. Resolve selected category IDs into names
-    let resolvedCategories: string[] = [];
-    if (Array.isArray(meta.job_preferences) && meta.job_preferences.length > 0) {
-      const { data: categories } = await supabaseAdmin
+    // 4. Resolve selected category keys and UUIDs into readable labels
+    const CATEGORY_NAMES: Record<string, string> = {
+      accounts: "Accounts / അക്കൗണ്ട്സ്",
+      data_entry: "Data Entry / ഡാറ്റ എൻട്രി",
+      tele_calling: "Tele-Calling / ടെലി കോളിംഗ്",
+      product_promo: "Product Promotion / ഉൽപ്പന്ന പ്രമോഷൻ",
+      customer_support: "Customer Support / കസ്റ്റമർ സപ്പോർട്ട്",
+      complaints: "Complaint Handling / പരാതി കൈകാര്യം ചെയ്യൽ",
+      online_office: "Online Office Work / ഓൺലൈൻ ഓഫീസ് ജോലി",
+      social_media: "Social Media Promotion / സോഷ്യൽ മീഡിയ പ്രമോഷൻ",
+      field_work: "Field Work / ഫീൽഡ് വർക്ക്",
+    };
+
+    const rawPreferences = Array.isArray(meta["job_preferences"])
+      ? (meta["job_preferences"] as string[])
+      : [];
+
+    let resolvedCategories: string[] = rawPreferences.map(
+      (pref) => CATEGORY_NAMES[pref] || pref
+    );
+
+    // If UUIDs are present, resolve them against job_categories table
+    const uuidCandidates = rawPreferences.filter((p) =>
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(p)
+    );
+    if (uuidCandidates.length > 0) {
+      const { data: dbCategories } = await supabaseAdmin
         .from("job_categories")
         .select("id, name")
-        .in("id", meta.job_preferences);
+        .in("id", uuidCandidates);
 
-      if (categories) {
-        resolvedCategories = categories.map((c) => c.name);
+      if (dbCategories && dbCategories.length > 0) {
+        const idToName = new Map(dbCategories.map((c) => [c.id, c.name]));
+        resolvedCategories = resolvedCategories.map((cat) => idToName.get(cat) || cat);
       }
     }
 
+    const panchayathData = staffMember?.panchayaths as any;
+    const categoryData = staffMember?.job_categories as any;
+
     return {
-      full_name: profile?.full_name || meta.full_name || "",
+      full_name: profile?.full_name || meta["full_name"] || "",
       mobile_number: profile?.mobile_number || "",
       email: authData.user.email || "",
-      whatsapp_number: meta.whatsapp_number || "",
+      whatsapp_number: meta["whatsapp_number"] || "",
       date_of_birth: profile?.date_of_birth || "",
-      marital_status: meta.marital_status || "",
-      education: meta.education || "",
-      full_address: meta.full_address || "",
-      district: (staffMember?.panchayaths as any)?.district || meta.district || "",
-      panchayath_name: (staffMember?.panchayaths as any)?.name || "",
-      ward_number: staffMember?.ward_number || "",
-      primary_category: (staffMember?.job_categories as any)?.name || "",
+      marital_status: meta["marital_status"] || "",
+      education: meta["education"] || "",
+      full_address: meta["full_address"] || "",
+      district: panchayathData?.district || meta["district"] || "",
+      panchayath_name: panchayathData?.name || "",
+      ward_number: staffMember?.ward_number ?? "",
+      primary_category: categoryData?.name || "",
       selected_categories: resolvedCategories,
-      work_mode: meta.work_mode || "",
-      available_device: meta.available_device || "",
-      internet_facility: meta.internet_facility || "",
-      daily_availability: meta.daily_availability || "",
-      previous_experience: meta.previous_experience || "",
-      payment_preference: meta.payment_preference || "",
+      work_mode: meta["work_mode"] || "",
+      available_device: meta["available_device"] || "",
+      internet_facility: meta["internet_facility"] || "",
+      daily_availability: meta["daily_availability"] || "",
+      previous_experience: meta["previous_experience"] || "",
+      payment_preference: meta["payment_preference"] || "",
       is_active: staffMember?.is_active ?? true,
       joined_date: staffMember?.created_at || "",
     };
