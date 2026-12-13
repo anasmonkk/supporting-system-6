@@ -48,6 +48,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   Select,
@@ -72,92 +73,64 @@ import {
   updateStaffMember,
   adminResetStaffPassword,
   deleteStaffMember,
+  approveStaffMember,
 } from "@/lib/backoffice.functions";
 import type { StaffDirectoryMember } from "@/lib/backoffice.functions";
 import type { StaffPerformanceJob } from "@/lib/staff-performance";
 import { canAccessModule, staffCreateSchema } from "@/lib/backoffice.schemas";
 import { createWardNumbers } from "@/lib/location-utils";
 import { supabase } from "@/integrations/supabase/client";
-import { Route as AdminRoute } from "./admin";
-
-const rupeeFormatter = new Intl.NumberFormat("en-IN", {
-  style: "currency",
-  currency: "INR",
-  maximumFractionDigits: 2,
-});
-
-function formatPerformanceDate(value: string | null): string {
-  if (!value) return "—";
-  const date = new Date(value.length === 10 ? `${value}T12:00:00` : value);
-  return Number.isNaN(date.getTime()) ? "—" : format(date, "dd MMM yyyy");
-}
-
-function performanceStatusLabel(status: string): string {
-  switch (status) {
-    case "assigned":
-      return "Assigned";
-    case "in_progress":
-      return "In progress";
-    case "unable_to_complete":
-      return "Unable to complete";
-    case "completed":
-      return "Completed";
-    default:
-      return status.replaceAll("_", " ");
-  }
-}
-
-function performanceStatusVariant(
-  status: string,
-): "default" | "secondary" | "destructive" | "outline" {
-  if (status === "completed") return "secondary";
-  if (status === "unable_to_complete") return "destructive";
-  if (status === "assigned") return "outline";
-  return "default";
-}
 
 export const Route = createFileRoute("/admin/staff")({
-  beforeLoad: ({ context }) => {
-    const access = (context as any).access;
-    if (!access || !canAccessModule(access.role, access.permissions, "staff:view")) {
-      throw redirect({ to: "/admin" });
+  beforeLoad: async () => {
+    const { data } = await supabase.auth.getSession();
+    if (!data.session) {
+      throw redirect({ to: "/login" });
     }
   },
-
   loader: async ({ context }) => {
-    await Promise.all([
-      context.queryClient.ensureQueryData(staffDirectoryQueryOptions),
+    const [locations, categories, staff] = await Promise.all([
       context.queryClient.ensureQueryData(locationsQueryOptions),
       context.queryClient.ensureQueryData(categoriesQueryOptions),
+      context.queryClient.ensureQueryData(staffDirectoryQueryOptions),
     ]);
+    return { locations, categories, staff };
   },
-  head: () => ({
-    meta: [
-      { title: "Elife Operations | Staff" },
-      { name: "description", content: "Search, filter, and manage Elife staff assignments." },
-      { property: "og:title", content: "Elife Operations | Staff" },
-      {
-        property: "og:description",
-        content: "Search, filter, and manage Elife staff assignments.",
-      },
-    ],
-  }),
-  component: StaffPage,
+  component: AdminStaffPage,
 });
 
-function StaffPage() {
-  const { access } = AdminRoute.useRouteContext();
-  const canManageStaff = canAccessModule(access.role, access.permissions, "staff:manage");
-  const { data: staff } = useSuspenseQuery(staffDirectoryQueryOptions);
+export function AdminStaffPage() {
+  const queryClient = useQueryClient();
   const { data: locations } = useSuspenseQuery(locationsQueryOptions);
   const { data: categories } = useSuspenseQuery(categoriesQueryOptions);
-  const queryClient = useQueryClient();
+  const { data: staff } = useSuspenseQuery(staffDirectoryQueryOptions);
 
-  const createStaff = useServerFn(createStaffAccount);
-  const changeStaffStatus = useServerFn(updateStaffStatus);
-  const editStaff = useServerFn(updateStaffMember);
-  const resetStaffPw = useServerFn(adminResetStaffPassword);
-  const removeStaff = useServerFn(deleteStaffMember);
+  const [open, setOpen] = useState(false);
+  const [editingMember, setEditingMember] = useState<StaffDirectoryMember | null>(null);
+  const [editFullName, setEditFullName] = useState("");
+  const [editMobile, setEditMobile] = useState("");
+  const [editDob, setEditDob] = useState<Date | undefined>(undefined);
+  const [editPanchayath, setEditPanchayath] = useState("");
+  const [editWard, setEditWard] = useState("");
+  const [editCategory, setEditCategory] = useState("");
+  const [editError, setEditError] = useState<string | null>(null);
+  const [editBusy, setEditBusy] = useState(false);
+
+  const [resetMember, setResetMember] = useState<StaffDirectoryMember | null>(null);
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [resetError, setResetError] = useState<string | null>(null);
+  const [resetBusy, setResetBusy] = useState(false);
+
+  const [deletingMember, setDeletingMember] = useState<StaffDirectoryMember | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+
+  const [performanceStaff, setPerformanceStaff] = useState<StaffDirectoryMember | null>(null);
+  const [performanceJobs, setPerformanceJobs] = useState<StaffPerformanceJob[]>([]);
+  const [loadingPerformanceJobs, setLoadingPerformanceJobs] = useState(false);
+
+  const [approvingUserId, setApprovingUserId] = useState<string | null>(null);
 
   const [search, setSearch] = useState("");
   const [panchayathFilter, setPanchayathFilter] = useState("all");
@@ -165,195 +138,116 @@ function StaffPage() {
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
 
-  // Create modal state
-  const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [dob, setDob] = useState<Date | undefined>();
+  const [dob, setDob] = useState<Date | undefined>(undefined);
   const [selectedPanchayath, setSelectedPanchayath] = useState("");
   const [selectedWard, setSelectedWard] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("");
-  const [formWards, setFormWards] = useState<Array<{ id: string; ward_number: number }>>([]);
-  const [loadingFormWards, setLoadingFormWards] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
-  // Edit modal state
-  const [editingMember, setEditingMember] = useState<any>(null);
-  const [editBusy, setEditBusy] = useState(false);
-  const [editError, setEditError] = useState<string | null>(null);
-  const [editDob, setEditDob] = useState<Date | undefined>();
-  const [editPanchayath, setEditPanchayath] = useState("");
-  const [editWard, setEditWard] = useState("");
-  const [editCategory, setEditCategory] = useState("");
-  const [editWards, setEditWards] = useState<Array<{ id: string; ward_number: number }>>([]);
-  const [loadingEditWards, setLoadingEditWards] = useState(false);
+  const [canManageStaff, setCanManageStaff] = useState(false);
 
-  // Reset password modal state
-  const [resetMember, setResetMember] = useState<any>(null);
-  const [resetBusy, setResetBusy] = useState(false);
-  const [resetError, setResetError] = useState<string | null>(null);
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-
-  // Delete modal state
-  const [deletingMember, setDeletingMember] = useState<any>(null);
-  const [deleteBusy, setDeleteBusy] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-
-  // Ward numbers lookup
-  const [wardNumbersMap, setWardNumbersMap] = useState<Record<string, number>>({});
-  const [filterWards, setFilterWards] = useState<Array<{ id: string; ward_number: number }>>([]);
-
-  const [performanceStaff, setPerformanceStaff] = useState<StaffDirectoryMember | null>(null);
+  const createStaff = useServerFn(createStaffAccount);
+  const changeStaffStatus = useServerFn(updateStaffStatus);
+  const editStaff = useServerFn(updateStaffMember);
+  const resetPassword = useServerFn(adminResetStaffPassword);
+  const removeStaff = useServerFn(deleteStaffMember);
+  const approveStaff = useServerFn(approveStaffMember);
 
   useEffect(() => {
-    const wardIds = Array.from(new Set(staff.map((s) => s.ward_id).filter(Boolean)));
-    if (wardIds.length === 0) return;
-    supabase
-      .from("wards")
-      .select("id, ward_number")
-      .in("id", wardIds)
-      .then(({ data }) => {
-        if (data) {
-          const map: Record<string, number> = {};
-          data.forEach((w) => {
-            map[w.id] = w.ward_number;
+    supabase.auth.getUser().then(({ data }) => {
+      if (data.user) {
+        supabase
+          .rpc("has_permission", { _user_id: data.user.id, _permission: "staff:manage" })
+          .then(({ data: hasPerm }) => {
+            setCanManageStaff(!!hasPerm);
           });
-          setWardNumbersMap(map);
-        }
-      });
-  }, [staff]);
+      }
+    });
+  }, []);
 
   useEffect(() => {
-    if (panchayathFilter === "all") {
-      setFilterWards([]);
-      setWardFilter("all");
+    if (!performanceStaff) {
+      setPerformanceJobs([]);
       return;
     }
-    const selectedP = locations.panchayaths.find((p) => p.id === panchayathFilter);
-    if (!selectedP) return;
-
+    setLoadingPerformanceJobs(true);
     supabase
-      .from("wards")
-      .select("id, ward_number")
-      .eq("panchayath_id", selectedP.id)
-      .eq("is_active", true)
-      .order("ward_number")
-      .then(({ data }) => {
-        if (data && data.length > 0) {
-          setFilterWards(data);
-        } else if (selectedP.ward_count) {
-          const generated = createWardNumbers(selectedP.ward_count).map((n) => ({
-            id: `temp-${n}`,
-            ward_number: n,
-          }));
-          setFilterWards(generated);
-        } else {
-          setFilterWards([]);
-        }
+      .from("job_applications")
+      .select("job_id, status, work_status, applied_at, jobs(title, panchayath_id, ward_id, work_type)")
+      .eq("staff_id", performanceStaff.user_id)
+      .order("applied_at", { ascending: false })
+      .then(({ data, error }) => {
+        setLoadingPerformanceJobs(false);
+        if (error || !data) return;
+        setPerformanceJobs(
+          data.map((row: any) => ({
+            job_id: row.job_id,
+            title: row.jobs?.title ?? "Unknown job",
+            status: row.status,
+            work_status: row.work_status,
+            work_type: row.jobs?.work_type ?? "on_field",
+            applied_at: row.applied_at,
+          }))
+        );
       });
-  }, [panchayathFilter, locations.panchayaths]);
+  }, [performanceStaff]);
 
-  useEffect(() => {
-    if (!selectedPanchayath) {
-      setFormWards([]);
-      setSelectedWard("");
-      return;
-    }
-    const p = locations.panchayaths.find((x) => x.id === selectedPanchayath);
-    if (!p) return;
+  const panchayathName = (id: string) =>
+    locations.panchayaths.find((p) => p.id === id)?.name ?? "—";
+  const wardName = (id: string) => {
+    const ward = locations.wards.find((w) => w.id === id);
+    return ward ? String(ward.ward_number) : "—";
+  };
+  const categoryName = (id: string) =>
+    categories.find((c) => c.id === id)?.name ?? "—";
 
-    setLoadingFormWards(true);
-    supabase
-      .from("wards")
-      .select("id, ward_number")
-      .eq("panchayath_id", p.id)
-      .eq("is_active", true)
-      .order("ward_number")
-      .then(({ data }) => {
-        setLoadingFormWards(false);
-        if (data && data.length > 0) {
-          setFormWards(data);
-        } else if (p.ward_count) {
-          const generated = createWardNumbers(p.ward_count).map((n) => ({
-            id: `temp-${n}`,
-            ward_number: n,
-          }));
-          setFormWards(generated);
-        } else {
-          setFormWards([]);
-        }
-      });
-  }, [selectedPanchayath, locations.panchayaths]);
-
-  useEffect(() => {
-    if (!editPanchayath) {
-      setEditWards([]);
-      return;
-    }
-    const p = locations.panchayaths.find((x) => x.id === editPanchayath);
-    if (!p) return;
-
-    setLoadingEditWards(true);
-    supabase
-      .from("wards")
-      .select("id, ward_number")
-      .eq("panchayath_id", p.id)
-      .eq("is_active", true)
-      .order("ward_number")
-      .then(({ data }) => {
-        setLoadingEditWards(false);
-        if (data && data.length > 0) {
-          setEditWards(data);
-        } else if (p.ward_count) {
-          const generated = createWardNumbers(p.ward_count).map((n) => ({
-            id: `temp-${n}`,
-            ward_number: n,
-          }));
-          setEditWards(generated);
-        } else {
-          setEditWards([]);
-        }
-      });
-  }, [editPanchayath, locations.panchayaths]);
-
-  function startEdit(member: any) {
-    setEditingMember(member);
-    setEditError(null);
-    setEditDob(member.date_of_birth ? new Date(member.date_of_birth) : undefined);
-    setEditPanchayath(member.panchayath_id);
-    setEditWard(member.ward_id);
-    setEditCategory(member.job_category_id);
-  }
-
-  function panchayathName(id: string) {
-    return locations.panchayaths.find((p) => p.id === id)?.name ?? "Unknown panchayath";
-  }
-
-  function wardName(id: string) {
-    return wardNumbersMap[id] ? String(wardNumbersMap[id]) : id ? "—" : "All wards";
-  }
-
-  function categoryName(id: string) {
-    return categories.find((c) => c.id === id)?.name ?? "Unknown category";
-  }
+  const availableWards = locations.wards.filter((w) => w.panchayath_id === selectedPanchayath);
+  const filterWards = locations.wards.filter((w) => w.panchayath_id === panchayathFilter);
+  const editAvailableWards = locations.wards.filter((w) => w.panchayath_id === editPanchayath);
 
   const filteredStaff = staff.filter((member) => {
     if (panchayathFilter !== "all" && member.panchayath_id !== panchayathFilter) return false;
     if (wardFilter !== "all" && member.ward_id !== wardFilter) return false;
     if (categoryFilter !== "all" && member.job_category_id !== categoryFilter) return false;
-    if (statusFilter !== "all") {
-      const active = statusFilter === "active";
-      if (member.is_active !== active) return false;
+
+    if (statusFilter === "pending") {
+      if (member.approval_status !== "pending") return false;
+    } else if (statusFilter === "active") {
+      if (member.approval_status === "pending" || !member.is_active) return false;
+    } else if (statusFilter === "inactive") {
+      if (member.approval_status === "pending" || member.is_active) return false;
     }
+
     if (!search.trim()) return true;
     const term = search.toLowerCase();
+    const categoriesMatch = member.selected_categories?.some((c) =>
+      c.name.toLowerCase().includes(term)
+    );
+
     return (
       member.full_name.toLowerCase().includes(term) ||
       member.mobile_number.includes(term) ||
       panchayathName(member.panchayath_id).toLowerCase().includes(term) ||
-      categoryName(member.job_category_id).toLowerCase().includes(term)
+      categoryName(member.job_category_id).toLowerCase().includes(term) ||
+      !!categoriesMatch
     );
   });
+
+  async function handleApprove(member: StaffDirectoryMember) {
+    setApprovingUserId(member.user_id);
+    try {
+      await approveStaff({ data: { user_id: member.user_id } });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: staffDirectoryQueryOptions.queryKey }),
+        queryClient.invalidateQueries({ queryKey: dashboardMetricsQueryOptions.queryKey }),
+      ]);
+    } catch (err: any) {
+      alert(err.message || "Could not approve staff member.");
+    } finally {
+      setApprovingUserId(null);
+    }
+  }
 
   async function toggleStatus(member: (typeof staff)[number]) {
     await changeStaffStatus({
@@ -401,39 +295,54 @@ function StaffPage() {
     }
   }
 
+  function startEdit(member: StaffDirectoryMember) {
+    setEditingMember(member);
+    setEditFullName(member.full_name);
+    setEditMobile(member.mobile_number);
+    setEditDob(member.date_of_birth ? new Date(member.date_of_birth) : undefined);
+    setEditPanchayath(member.panchayath_id);
+    setEditWard(member.ward_id);
+    setEditCategory(member.job_category_id);
+    setEditError(null);
+  }
+
   async function handleSaveEdit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!editingMember) return;
     setEditError(null);
-    const formData = new FormData(e.currentTarget);
-    const fullName = String(formData.get("full_name") ?? "").trim();
-
+    const fullName = editFullName.trim();
     if (!fullName) {
-      setEditError("Name is required.");
+      setEditError("Full name is required.");
       return;
     }
-    if (!editDob) {
-      setEditError("Date of birth is required.");
+    if (!editPanchayath) {
+      setEditError("Please select a panchayath.");
       return;
     }
     if (!editWard) {
-      setEditError("Choose a ward.");
+      setEditError("Please select a ward.");
       return;
     }
-
+    if (!editCategory) {
+      setEditError("Please select a job category.");
+      return;
+    }
     setEditBusy(true);
     try {
       await editStaff({
         data: {
           user_id: editingMember.user_id,
           full_name: fullName,
-          date_of_birth: format(editDob, "yyyy-MM-dd"),
+          date_of_birth: editDob ? format(editDob, "yyyy-MM-dd") : null,
           panchayath_id: editPanchayath,
           ward_id: editWard,
           job_category_id: editCategory,
         },
       });
-      await queryClient.invalidateQueries({ queryKey: staffDirectoryQueryOptions.queryKey });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: staffDirectoryQueryOptions.queryKey }),
+        queryClient.invalidateQueries({ queryKey: dashboardMetricsQueryOptions.queryKey }),
+      ]);
       setEditingMember(null);
     } catch (err: any) {
       setEditError(err.message || "Could not update staff member.");
@@ -446,24 +355,18 @@ function StaffPage() {
     e.preventDefault();
     if (!resetMember) return;
     setResetError(null);
-
-    if (newPassword.length < 8) {
-      setResetError("Password must be at least 8 characters.");
+    if (!newPassword || newPassword.length < 6) {
+      setResetError("Password must be at least 6 characters.");
       return;
     }
     if (newPassword !== confirmPassword) {
       setResetError("Passwords do not match.");
       return;
     }
-
     setResetBusy(true);
     try {
-      await resetStaffPw({
-        data: {
-          user_id: resetMember.user_id,
-          new_password: newPassword,
-          confirm_password: confirmPassword,
-        },
+      await resetPassword({
+        data: { user_id: resetMember.user_id, new_password: newPassword },
       });
       setResetMember(null);
       setNewPassword("");
@@ -477,14 +380,10 @@ function StaffPage() {
 
   async function handleDeleteStaff() {
     if (!deletingMember) return;
-    setDeleteBusy(true);
     setDeleteError(null);
+    setDeleteBusy(true);
     try {
-      await removeStaff({
-        data: {
-          user_id: deletingMember.user_id,
-        },
-      });
+      await removeStaff({ data: { user_id: deletingMember.user_id } });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: staffDirectoryQueryOptions.queryKey }),
         queryClient.invalidateQueries({ queryKey: dashboardMetricsQueryOptions.queryKey }),
@@ -498,11 +397,11 @@ function StaffPage() {
   }
 
   return (
-    <>
+    <div className="space-y-6">
       <AdminPageHeader
         title="Staff Directory"
-        description="Search, filter, and assign field staff across panchayaths."
-        action={
+        description="Registered local workforce across panchayaths and wards."
+        actions={
           canManageStaff && (
             <Button
               onClick={() => {
@@ -567,6 +466,7 @@ function StaffPage() {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All Status</SelectItem>
+              <SelectItem value="pending">Pending Approval</SelectItem>
               <SelectItem value="active">Active</SelectItem>
               <SelectItem value="inactive">Inactive</SelectItem>
             </SelectContent>
@@ -576,7 +476,7 @@ function StaffPage() {
         {filteredStaff.length === 0 ? (
           <EmptyState
             title="No staff members found"
-            description="Try adjusting your search or filters, or add a new staff member."
+            description="Adjust your search filters or register a new staff member to populate this view."
           />
         ) : (
           <div className="overflow-hidden rounded-md border bg-card">
@@ -587,7 +487,7 @@ function StaffPage() {
                   <TableHead>Location</TableHead>
                   <TableHead>Job category</TableHead>
                   <TableHead>Status</TableHead>
-                  <TableHead className="w-44 text-right">Actions</TableHead>
+                  <TableHead className="w-52 text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -605,14 +505,48 @@ function StaffPage() {
                         Ward {wardName(member.ward_id)}
                       </div>
                     </TableCell>
-                    <TableCell>{categoryName(member.job_category_id)}</TableCell>
                     <TableCell>
-                      <Badge variant={member.is_active ? "secondary" : "outline"}>
-                        {member.is_active ? "Active" : "Inactive"}
-                      </Badge>
+                      <div className="flex flex-wrap gap-1 max-w-xs">
+                        {member.selected_categories && member.selected_categories.length > 0 ? (
+                          member.selected_categories.map((cat) => (
+                            <Badge key={cat.id} variant="secondary" className="text-xs px-1.5 py-0.5">
+                              {cat.name}
+                            </Badge>
+                          ))
+                        ) : (
+                          <span className="text-sm">{categoryName(member.job_category_id)}</span>
+                        )}
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      {member.approval_status === "pending" ? (
+                        <Badge
+                          variant="outline"
+                          className="border-amber-500 text-amber-700 bg-amber-50 dark:bg-amber-950/40 dark:text-amber-300"
+                        >
+                          Pending Approval
+                        </Badge>
+                      ) : (
+                        <Badge variant={member.is_active ? "secondary" : "outline"}>
+                          {member.is_active ? "Active" : "Inactive"}
+                        </Badge>
+                      )}
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex items-center justify-end gap-1">
+                        {canManageStaff && member.approval_status === "pending" && (
+                          <Button
+                            variant="default"
+                            size="sm"
+                            className="bg-emerald-600 hover:bg-emerald-700 text-white h-8 px-2.5 gap-1 text-xs font-medium"
+                            title="Approve staff registration"
+                            disabled={approvingUserId === member.user_id}
+                            onClick={() => void handleApprove(member)}
+                          >
+                            <CheckCircle2 className="size-3.5" />
+                            {approvingUserId === member.user_id ? "Approving..." : "Approve"}
+                          </Button>
+                        )}
                         <Button
                           variant="ghost"
                           size="icon"
@@ -681,6 +615,7 @@ function StaffPage() {
         )}
       </div>
 
+      {/* Performance Dialog */}
       <Dialog
         open={!!performanceStaff}
         onOpenChange={(isOpen) => !isOpen && setPerformanceStaff(null)}
@@ -718,83 +653,60 @@ function StaffPage() {
                   </p>
                 </Card>
                 <Card className="p-4">
-                  <p className="text-sm text-muted-foreground">Assigned / in progress</p>
-                  <p className="mt-2 text-2xl font-semibold">
-                    {performanceStaff.performance.inProgressCount}
+                  <p className="text-sm text-muted-foreground">Total payout</p>
+                  <p className="mt-2 text-2xl font-semibold flex items-center">
+                    <IndianRupee className="mr-0.5 size-5" />
+                    {performanceStaff.performance.approvedCashAmount.toLocaleString("en-IN")}
                   </p>
-                </Card>
-                <Card className="p-4">
-                  <p className="text-sm text-muted-foreground">Unable to complete</p>
-                  <p className="mt-2 text-2xl font-semibold">
-                    {performanceStaff.performance.unableToCompleteCount}
-                  </p>
-                </Card>
-                <Card className="p-4">
-                  <p className="text-sm text-muted-foreground">Approved cash earned</p>
-                  <p className="mt-2 text-2xl font-semibold">
-                    {rupeeFormatter.format(performanceStaff.performance.totalCashEarned)}
-                  </p>
-                </Card>
-                <Card className="p-4">
-                  <p className="text-sm text-muted-foreground">Approved points earned</p>
-                  <p className="mt-2 text-2xl font-semibold">
-                    {performanceStaff.performance.totalPointsEarned}
+                  <p className="mt-1 text-xs text-muted-foreground flex items-center">
+                    <Award className="mr-1 size-3 text-amber-500" />
+                    {performanceStaff.performance.approvedPointsAmount} points earned
                   </p>
                 </Card>
               </div>
 
-              <section className="space-y-3" aria-label="Recent job history">
-                <div>
-                  <h3 className="font-medium">Recent assignments</h3>
-                  <p className="text-sm text-muted-foreground">
-                    Showing up to the 10 most recent jobs.
-                  </p>
-                </div>
-                {performanceStaff.performance.recentJobs.length === 0 ? (
-                  <EmptyState
-                    title="No job history yet"
-                    description="Claimed jobs will appear here."
-                  />
+              <div className="space-y-3">
+                <h4 className="text-sm font-semibold">Job assignments</h4>
+                {loadingPerformanceJobs ? (
+                  <p className="text-sm text-muted-foreground">Loading assignments…</p>
+                ) : performanceJobs.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No jobs claimed yet.</p>
                 ) : (
-                  <div className="space-y-3">
-                    {performanceStaff.performance.recentJobs.map((job: StaffPerformanceJob) => (
-                      <article key={job.id} className="space-y-3 rounded-lg border p-4">
-                        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                          <div className="min-w-0 space-y-1">
-                            <h4 className="break-words font-medium">{job.job_title}</h4>
-                            <p className="text-sm text-muted-foreground">
-                              Scheduled {formatPerformanceDate(job.start_date)} –{" "}
-                              {formatPerformanceDate(job.end_date)}
-                            </p>
-                            <p className="text-xs text-muted-foreground">
-                              Claimed {formatPerformanceDate(job.applied_at)}
-                              {job.status_updated_at &&
-                                ` · Updated ${formatPerformanceDate(job.status_updated_at)}`}
-                            </p>
-                          </div>
-                          <Badge
-                            variant={performanceStatusVariant(job.work_status)}
-                            className="shrink-0"
-                          >
-                            {performanceStatusLabel(job.work_status)}
-                          </Badge>
-                        </div>
-                        {job.remarks && (
-                          <p className="whitespace-pre-wrap break-words border-t pt-3 text-sm text-muted-foreground">
-                            {job.remarks}
-                          </p>
-                        )}
-                        <p className="text-sm">
-                          <span className="font-medium">Reward: </span>
-                          {job.reward_approved_at
-                            ? `${rupeeFormatter.format(job.approved_cash_amount)} · ${job.approved_points_amount} points`
-                            : "Not approved"}
-                        </p>
-                      </article>
-                    ))}
+                  <div className="rounded-md border">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Job</TableHead>
+                          <TableHead>Type</TableHead>
+                          <TableHead>Status</TableHead>
+                          <TableHead>Applied</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {performanceJobs.map((job) => (
+                          <TableRow key={job.job_id}>
+                            <TableCell className="font-medium">{job.title}</TableCell>
+                            <TableCell className="capitalize">
+                              {job.work_type.replace("_", " ")}
+                            </TableCell>
+                            <TableCell>
+                              <Badge
+                                variant={job.work_status === "completed" ? "secondary" : "outline"}
+                                className="capitalize"
+                              >
+                                {job.work_status}
+                              </Badge>
+                            </TableCell>
+                            <TableCell className="text-xs text-muted-foreground">
+                              {format(new Date(job.applied_at), "dd MMM yyyy")}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
                   </div>
                 )}
-              </section>
+              </div>
             </div>
           )}
         </DialogContent>
@@ -802,33 +714,34 @@ function StaffPage() {
 
       {/* Edit Staff Dialog */}
       <Dialog open={!!editingMember} onOpenChange={(open) => !open && setEditingMember(null)}>
-        <DialogContent className="sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle>Edit Staff Details</DialogTitle>
-            <DialogDescription>
-              Update name, date of birth, or assigned panchayath and ward.
-            </DialogDescription>
-          </DialogHeader>
-          {editingMember && (
-            <form onSubmit={handleSaveEdit} className="space-y-4">
-              <FormField id="edit_full_name" label="Full name">
+        <DialogContent className="sm:max-w-md">
+          <form onSubmit={handleSaveEdit}>
+            <DialogHeader>
+              <DialogTitle>Edit Staff Member</DialogTitle>
+              <DialogDescription>
+                Update personal and location details for {editingMember?.full_name}.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4 py-4">
+              <FormField label="Full Name" error={undefined}>
                 <Input
-                  id="edit_full_name"
-                  name="full_name"
-                  defaultValue={editingMember.full_name}
+                  value={editFullName}
+                  onChange={(e) => setEditFullName(e.target.value)}
+                  placeholder="Staff member full name"
                   required
                 />
               </FormField>
-              <div className="space-y-1.5">
-                <span className="text-sm font-medium">Date of birth</span>
+
+              <FormField label="Mobile Number" error={undefined}>
+                <Input value={editMobile} disabled className="bg-muted text-muted-foreground" />
+              </FormField>
+
+              <FormField label="Date of Birth" error={undefined}>
                 <Popover>
                   <PopoverTrigger asChild>
-                    <Button
-                      variant="outline"
-                      className="w-full justify-start text-left font-normal"
-                    >
+                    <Button variant="outline" className="w-full justify-start text-left font-normal">
                       <CalendarDays className="mr-2 size-4" />
-                      {editDob ? format(editDob, "PPP") : "Choose date of birth"}
+                      {editDob ? format(editDob, "PPP") : "Select date of birth"}
                     </Button>
                   </PopoverTrigger>
                   <PopoverContent className="w-auto p-0" align="start">
@@ -839,157 +752,154 @@ function StaffPage() {
                       captionLayout="dropdown"
                       fromYear={1950}
                       toYear={new Date().getFullYear()}
-                      initialFocus
                     />
                   </PopoverContent>
                 </Popover>
-              </div>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <FormField id="edit_panchayath" label="Panchayath">
-                  <Select value={editPanchayath} onValueChange={setEditPanchayath}>
-                    <SelectTrigger id="edit_panchayath">
-                      <SelectValue placeholder="Choose a panchayath" />
+              </FormField>
+
+              <div className="grid grid-cols-2 gap-3">
+                <FormField label="Panchayath" error={undefined}>
+                  <Select
+                    value={editPanchayath}
+                    onValueChange={(val) => {
+                      setEditPanchayath(val);
+                      setEditWard("");
+                    }}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select" />
                     </SelectTrigger>
                     <SelectContent>
-                      {locations.panchayaths
-                        .filter((p) => p.is_active)
-                        .map((p) => (
-                          <SelectItem key={p.id} value={p.id}>
-                            {p.name}
-                          </SelectItem>
-                        ))}
+                      {locations.panchayaths.map((p) => (
+                        <SelectItem key={p.id} value={p.id}>
+                          {p.name}
+                        </SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                 </FormField>
-                <FormField id="edit_ward" label="Ward">
+
+                <FormField label="Ward" error={undefined}>
                   <Select
                     value={editWard}
                     onValueChange={setEditWard}
-                    disabled={!editPanchayath || loadingEditWards}
+                    disabled={!editPanchayath}
                   >
-                    <SelectTrigger id="edit_ward">
-                      <SelectValue
-                        placeholder={
-                          loadingEditWards
-                            ? "Loading wards…"
-                            : editWards.length === 0
-                              ? "No wards available"
-                              : "Choose a ward"
-                        }
-                      />
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select" />
                     </SelectTrigger>
                     <SelectContent>
-                      {editWards.map((item) => (
-                        <SelectItem key={item.id} value={item.id}>
-                          Ward {item.ward_number}
+                      {editAvailableWards.map((w) => (
+                        <SelectItem key={w.id} value={w.id}>
+                          Ward {w.ward_number}
                         </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
                 </FormField>
               </div>
-              <FormField id="edit_category" label="Job category">
+
+              <FormField label="Primary Category" error={undefined}>
                 <Select value={editCategory} onValueChange={setEditCategory}>
-                  <SelectTrigger id="edit_category">
-                    <SelectValue placeholder="Choose a job category" />
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select primary category" />
                   </SelectTrigger>
                   <SelectContent>
-                    {categories
-                      .filter((c) => c.is_active)
-                      .map((c) => (
-                        <SelectItem key={c.id} value={c.id}>
-                          {c.name}
-                        </SelectItem>
-                      ))}
+                    {categories.map((c) => (
+                      <SelectItem key={c.id} value={c.id}>
+                        {c.name}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </FormField>
 
-              {editError && <InlineError message={editError} />}
-
-              <DialogFooter>
-                <Button type="button" variant="outline" onClick={() => setEditingMember(null)}>
-                  Cancel
-                </Button>
-                <Button type="submit" disabled={editBusy}>
-                  {editBusy ? "Saving…" : "Save Changes"}
-                </Button>
-              </DialogFooter>
-            </form>
-          )}
-        </DialogContent>
-      </Dialog>
-
-      {/* Admin Reset Password Dialog */}
-      <Dialog open={!!resetMember} onOpenChange={(open) => !open && setResetMember(null)}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Reset Password</DialogTitle>
-            <DialogDescription>
-              Set a new password for <strong>{resetMember?.full_name}</strong> (+91{" "}
-              {resetMember?.mobile_number}).
-            </DialogDescription>
-          </DialogHeader>
-          <form onSubmit={handleResetPassword} className="space-y-4">
-            <FormField id="new_password" label="New Password">
-              <Input
-                id="new_password"
-                type="password"
-                placeholder="At least 8 characters"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                required
-              />
-            </FormField>
-            <FormField id="confirm_password" label="Confirm Password">
-              <Input
-                id="confirm_password"
-                type="password"
-                placeholder="Re-enter password"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                required
-              />
-            </FormField>
-
-            {resetError && <InlineError message={resetError} />}
-
+              <InlineError message={editError} />
+            </div>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setResetMember(null)}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setEditingMember(null)}
+                disabled={editBusy}
+              >
                 Cancel
               </Button>
-              <Button type="submit" disabled={resetBusy}>
-                {resetBusy ? "Resetting…" : "Update Password"}
+              <Button type="submit" disabled={editBusy}>
+                {editBusy ? "Saving…" : "Save Changes"}
               </Button>
             </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
 
-      {/* Delete Staff Confirmation Alert */}
-      <AlertDialog
-        open={!!deletingMember}
-        onOpenChange={(open) => !open && setDeletingMember(null)}
-      >
+      {/* Reset Password Dialog */}
+      <Dialog open={!!resetMember} onOpenChange={(open) => !open && setResetMember(null)}>
+        <DialogContent className="sm:max-w-md">
+          <form onSubmit={handleResetPassword}>
+            <DialogHeader>
+              <DialogTitle>Reset Password</DialogTitle>
+              <DialogDescription>
+                Assign a new password for {resetMember?.full_name} (+91 {resetMember?.mobile_number}).
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4 py-4">
+              <FormField label="New Password" error={undefined}>
+                <Input
+                  type="password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Minimum 6 characters"
+                  required
+                />
+              </FormField>
+              <FormField label="Confirm Password" error={undefined}>
+                <Input
+                  type="password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Re-enter password"
+                  required
+                />
+              </FormField>
+              <InlineError message={resetError} />
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setResetMember(null)}
+                disabled={resetBusy}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={resetBusy}>
+                {resetBusy ? "Resetting…" : "Reset Password"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Confirmation Alert */}
+      <AlertDialog open={!!deletingMember} onOpenChange={(open) => !open && setDeletingMember(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete Staff Member</AlertDialogTitle>
             <AlertDialogDescription>
-              Are you sure you want to permanently delete{" "}
-              <strong>{deletingMember?.full_name}</strong>? This action cannot be undone. Staff
-              members who have claimed or completed jobs cannot be deleted.
+              Are you sure you want to delete {deletingMember?.full_name}? This action cannot be undone. Staff members with completed job records cannot be deleted.
             </AlertDialogDescription>
           </AlertDialogHeader>
-          {deleteError && <InlineError message={deleteError} />}
+          <InlineError message={deleteError} />
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={deleteBusy}>Cancel</AlertDialogCancel>
             <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={deleteBusy}
               onClick={(e) => {
                 e.preventDefault();
                 void handleDeleteStaff();
               }}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              disabled={deleteBusy}
             >
               {deleteBusy ? "Deleting…" : "Delete Staff"}
             </AlertDialogAction>
@@ -997,42 +907,29 @@ function StaffPage() {
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* Add Staff Dialog */}
+      {/* Create Staff Modal */}
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle>Add Staff Member</DialogTitle>
-          </DialogHeader>
-          <form onSubmit={handleCreate} className="space-y-4">
-            <FormField id="full_name" label="Full name">
-              <Input id="full_name" name="full_name" placeholder="John Doe" required />
-            </FormField>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <FormField id="mobile_number" label="Mobile number">
-                <div className="flex">
-                  <span className="inline-flex items-center rounded-l-md border border-r-0 border-input bg-muted px-3 text-sm text-muted-foreground">
-                    +91
-                  </span>
-                  <Input
-                    id="mobile_number"
-                    name="mobile_number"
-                    placeholder="9876543210"
-                    maxLength={10}
-                    className="rounded-l-none"
-                    required
-                  />
-                </div>
+        <DialogContent className="sm:max-w-md">
+          <form onSubmit={handleCreate}>
+            <DialogHeader>
+              <DialogTitle>Add Staff Member</DialogTitle>
+              <DialogDescription>
+                Register a verified field staff member with ward assignments.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4 py-4">
+              <FormField label="Full Name" error={undefined}>
+                <Input name="full_name" placeholder="Staff member name" required />
               </FormField>
-              <div className="space-y-1.5">
-                <span className="text-sm font-medium">Date of birth</span>
+              <FormField label="Mobile Number" error={undefined}>
+                <Input name="mobile_number" placeholder="10-digit Indian mobile" required />
+              </FormField>
+              <FormField label="Date of Birth" error={undefined}>
                 <Popover>
                   <PopoverTrigger asChild>
-                    <Button
-                      variant="outline"
-                      className="w-full justify-start text-left font-normal"
-                    >
+                    <Button variant="outline" className="w-full justify-start text-left font-normal">
                       <CalendarDays className="mr-2 size-4" />
-                      {dob ? format(dob, "PPP") : "Choose date of birth"}
+                      {dob ? format(dob, "PPP") : "Select date of birth"}
                     </Button>
                   </PopoverTrigger>
                   <PopoverContent className="w-auto p-0" align="start">
@@ -1043,106 +940,85 @@ function StaffPage() {
                       captionLayout="dropdown"
                       fromYear={1950}
                       toYear={new Date().getFullYear()}
-                      initialFocus
                     />
                   </PopoverContent>
                 </Popover>
-              </div>
-            </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <FormField id="panchayath_id" label="Panchayath">
-                <Select value={selectedPanchayath} onValueChange={setSelectedPanchayath}>
-                  <SelectTrigger id="panchayath_id">
-                    <SelectValue placeholder="Choose a panchayath" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {locations.panchayaths
-                      .filter((item) => item.is_active)
-                      .map((item) => (
-                        <SelectItem key={item.id} value={item.id}>
-                          {item.name}
+              </FormField>
+              <div className="grid grid-cols-2 gap-3">
+                <FormField label="Panchayath" error={undefined}>
+                  <Select
+                    value={selectedPanchayath}
+                    onValueChange={(val) => {
+                      setSelectedPanchayath(val);
+                      setSelectedWard("");
+                    }}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {locations.panchayaths.map((p) => (
+                        <SelectItem key={p.id} value={p.id}>
+                          {p.name}
                         </SelectItem>
                       ))}
-                  </SelectContent>
-                </Select>
-              </FormField>
-              <FormField id="ward_id" label="Ward">
-                <Select
-                  value={selectedWard}
-                  onValueChange={setSelectedWard}
-                  disabled={!selectedPanchayath || loadingFormWards}
-                >
-                  <SelectTrigger id="ward_id">
-                    <SelectValue
-                      placeholder={
-                        loadingFormWards
-                          ? "Loading wards…"
-                          : !selectedPanchayath
-                            ? "Choose a panchayath first"
-                            : formWards.length === 0
-                              ? "No wards available"
-                              : "Choose a ward"
-                      }
-                    />
+                    </SelectContent>
+                  </Select>
+                </FormField>
+                <FormField label="Ward" error={undefined}>
+                  <Select
+                    value={selectedWard}
+                    onValueChange={setSelectedWard}
+                    disabled={!selectedPanchayath}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {availableWards.map((w) => (
+                        <SelectItem key={w.id} value={w.id}>
+                          Ward {w.ward_number}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </FormField>
+              </div>
+              <FormField label="Job Category" error={undefined}>
+                <Select value={selectedCategory} onValueChange={setSelectedCategory}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select category" />
                   </SelectTrigger>
                   <SelectContent>
-                    {formWards.map((item) => (
-                      <SelectItem key={item.id} value={item.id}>
-                        Ward {item.ward_number}
+                    {categories.map((c) => (
+                      <SelectItem key={c.id} value={c.id}>
+                        {c.name}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
               </FormField>
+              <div className="grid grid-cols-2 gap-3">
+                <FormField label="Password" error={undefined}>
+                  <Input type="password" name="password" required />
+                </FormField>
+                <FormField label="Confirm Password" error={undefined}>
+                  <Input type="password" name="confirm_password" required />
+                </FormField>
+              </div>
+              <InlineError message={errorMessage} />
             </div>
-            <FormField id="job_category_id" label="Job category">
-              <Select value={selectedCategory} onValueChange={setSelectedCategory}>
-                <SelectTrigger id="job_category_id">
-                  <SelectValue placeholder="Choose a job category" />
-                </SelectTrigger>
-                <SelectContent>
-                  {categories
-                    .filter((item) => item.is_active)
-                    .map((item) => (
-                      <SelectItem key={item.id} value={item.id}>
-                        {item.name}
-                      </SelectItem>
-                    ))}
-                </SelectContent>
-              </Select>
-            </FormField>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <FormField id="password" label="Password" hint="Use at least 8 characters.">
-                <Input
-                  id="password"
-                  name="password"
-                  type="password"
-                  autoComplete="new-password"
-                  required
-                />
-              </FormField>
-              <FormField id="confirm_password" label="Confirm password">
-                <Input
-                  id="confirm_password"
-                  name="confirm_password"
-                  type="password"
-                  autoComplete="new-password"
-                  required
-                />
-              </FormField>
-            </div>
-            {errorMessage && <InlineError message={errorMessage} />}
-            <div className="flex justify-end gap-2">
-              <Button type="button" variant="outline" onClick={() => setOpen(false)}>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={busy}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={busy || !selectedWard}>
-                {busy ? "Creating…" : "Create staff account"}
+              <Button type="submit" disabled={busy}>
+                {busy ? "Registering…" : "Register Staff"}
               </Button>
-            </div>
+            </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
-    </>
+    </div>
   );
 }
