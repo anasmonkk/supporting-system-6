@@ -296,6 +296,15 @@ function StaffDashboardPage() {
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [activeTab, setActiveTab] = useState<"available" | "claimed" | "completed">("available");
 
+ const [profileOpen, setProfileOpen] = useState(false);
+
+  const { data: staffProfile, isLoading: loadingProfile } = useQuery({
+    queryKey: ["staff-profile-details"],
+    queryFn: () => getStaffProfileDetails(),
+    enabled: !checkingAuth && profileOpen,
+  });
+  
+
   // Job detail dialog state (opened from wallet transaction or card)
   const [viewingJob, setViewingJob] = useState<StaffJob | null>(null);
 
