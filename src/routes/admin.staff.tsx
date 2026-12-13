@@ -108,6 +108,10 @@ export const Route = createFileRoute("/admin/staff")({
   component: AdminStaffPage,
 });
 
+const { access } = AdminRoute.useRouteContext();
+const canManageStaff = canAccessModule(access.role, access.permissions, "staff:manage");
+
+
 export function AdminStaffPage() {
   const queryClient = useQueryClient();
   const { data: locations } = useSuspenseQuery(locationsQueryOptions);
