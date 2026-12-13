@@ -13,7 +13,6 @@ import {
 import type { StaffWorkStatus } from "@/lib/jobs.types";
 import { getStaffProfileDetails, updateStaffOwnProfile } from "@/lib/backoffice.functions";
 
-
 import { supabase } from "@/integrations/supabase/client";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
@@ -67,8 +66,6 @@ export const Route = createFileRoute("/staff/")({
     ],
   }),
 });
-
-
 
 function StaffJobCard({
   job,
@@ -153,7 +150,6 @@ function ClaimedJobCard({
 
   return (
     <Card id={`job-${job.id}`} className="flex flex-col justify-between border-primary/20 bg-card/60 shadow-sm transition-shadow hover:shadow-md">
-
       <CardHeader className="pb-3">
         <div className="flex items-start justify-between gap-2">
           <CardTitle className="text-base font-semibold leading-snug">{job.title}</CardTitle>
@@ -253,7 +249,6 @@ function ClaimedJobCard({
           )}
         </div>
       </CardContent>
-
     </Card>
   );
 }
@@ -264,7 +259,7 @@ function StaffDashboardPage() {
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [activeTab, setActiveTab] = useState<"available" | "claimed" | "completed">("available");
 
- const [profileOpen, setProfileOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
 
   const { data: staffProfile, isLoading: loadingProfile } = useQuery({
     queryKey: ["staff-profile-details"],
@@ -272,73 +267,65 @@ function StaffDashboardPage() {
     enabled: !checkingAuth && profileOpen,
   });
 
-
   const [isEditingProfile, setIsEditingProfile] = useState(false);
-const [editFormData, setEditFormData] = useState({
-  full_address: "",
-  whatsapp_number: "",
-  marital_status: "married",
-  education: "Plus Two",
-  work_mode: "both",
-  available_device: "both",
-  internet_facility: "yes",
-  daily_availability: "3-4 Hours",
-  previous_experience: "fresher",
-  payment_preference: "upi",
-  job_preferences: [] as string[],
-});
-
-// Prepopulate form when profile loads or edit opens
-function startEditing() {
-  if (!staffProfile) return;
-  setEditFormData({
-    full_address: staffProfile.full_address || "",
-    whatsapp_number: staffProfile.whatsapp_number || "",
-    marital_status: staffProfile.marital_status || "married",
-    education: staffProfile.education || "Plus Two",
-    work_mode: staffProfile.work_mode || "both",
-    available_device: staffProfile.available_device || "both",
-    internet_facility: staffProfile.internet_facility || "yes",
-    daily_availability: staffProfile.daily_availability || "3-4 Hours",
-    previous_experience: staffProfile.previous_experience || "fresher",
-    payment_preference: staffProfile.payment_preference || "upi",
-    job_preferences: Array.isArray(staffProfile.selected_categories) ? staffProfile.selected_categories : [],
+  const [editFormData, setEditFormData] = useState({
+    full_address: "",
+    whatsapp_number: "",
+    marital_status: "married",
+    education: "Plus Two",
+    work_mode: "both",
+    available_device: "both",
+    internet_facility: "yes",
+    daily_availability: "3-4 Hours",
+    previous_experience: "fresher",
+    payment_preference: "upi",
+    job_preferences: [] as string[],
   });
-  setIsEditingProfile(true);
-}
 
-const saveProfileMutation = useMutation({
-  mutationFn: () => updateStaffOwnProfile({ data: editFormData }),
-  onSuccess: () => {
-    toast.success("Profile updated successfully!");
-    setIsEditingProfile(false);
-    queryClient.invalidateQueries({ queryKey: ["staff-profile-details"] });
-  },
-  onError: (err: any) => {
-    toast.error(err.message || "Failed to update profile.");
-  },
-});
+  // Prepopulate form when profile loads or edit opens
+  function startEditing() {
+    if (!staffProfile) return;
+    setEditFormData({
+      full_address: staffProfile.full_address || "",
+      whatsapp_number: staffProfile.whatsapp_number || "",
+      marital_status: staffProfile.marital_status || "married",
+      education: staffProfile.education || "Plus Two",
+      work_mode: staffProfile.work_mode || "both",
+      available_device: staffProfile.available_device || "both",
+      internet_facility: staffProfile.internet_facility || "yes",
+      daily_availability: staffProfile.daily_availability || "3-4 Hours",
+      previous_experience: staffProfile.previous_experience || "fresher",
+      payment_preference: staffProfile.payment_preference || "upi",
+      job_preferences: Array.isArray(staffProfile.selected_categories) ? staffProfile.selected_categories : [],
+    });
+    setIsEditingProfile(true);
+  }
 
+  const saveProfileMutation = useMutation({
+    mutationFn: () => updateStaffOwnProfile({ data: editFormData }),
+    onSuccess: () => {
+      toast.success("Profile updated successfully!");
+      setIsEditingProfile(false);
+      queryClient.invalidateQueries({ queryKey: ["staff-profile-details"] });
+    },
+    onError: (err: any) => {
+      toast.error(err.message || "Failed to update profile.");
+    },
+  });
 
   // Job detail dialog state (opened from wallet transaction or card)
   const [viewingJob, setViewingJob] = useState<StaffJob | null>(null);
 
-   function handleViewJobDetails(jobId: string) {
-    // 1. Close the wallet modal first so the screen is clear
+  function handleViewJobDetails(jobId: string) {
     setWalletModalType(null);
-
-    // 2. Find and open the job details modal
     const job = jobs.find((j) => j.id === jobId);
     if (job) {
-      // Small timeout allows the first dialog to close smoothly before opening the second
       setTimeout(() => setViewingJob(job), 100);
     } else {
       toast.info("Job details not found in the current list.");
     }
   }
 
-
-  
   // Status modal state
   const [selectedJob, setSelectedJob] = useState<StaffJob | null>(null);
   const [statusDialogOpen, setStatusDialogOpen] = useState(false);
@@ -468,7 +455,7 @@ const saveProfileMutation = useMutation({
 
   return (
     <div className="min-h-screen bg-background">
-          <header className="border-b bg-card">
+      <header className="border-b bg-card">
         <div className="mx-auto flex h-16 max-w-5xl items-center justify-between px-4">
           <div>
             <div className="flex items-center gap-2">
@@ -505,7 +492,6 @@ const saveProfileMutation = useMutation({
           </div>
         </div>
       </header>
-
 
       <main className="mx-auto max-w-5xl px-4 py-6">
         {/* Clickable Wallets Grid */}
@@ -571,112 +557,111 @@ const saveProfileMutation = useMutation({
             </TabsTrigger>
           </TabsList>
 
-                {/* Job Details Modal (opened from Wallet History or Card) */}
-      <Dialog open={!!viewingJob} onOpenChange={(open) => !open && setViewingJob(null)}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <div className="flex items-center gap-2">
-              <Badge variant="outline" className="text-xs">
-                {viewingJob?.work_status === "completed" ? "Completed Job" : "Claimed Job"}
-              </Badge>
-              {viewingJob?.approved_cash_amount && (
-                <Badge variant="secondary" className="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-xs font-semibold">
-                  Paid ₹{viewingJob.approved_cash_amount}
-                </Badge>
-              )}
-            </div>
-            <DialogTitle className="text-base font-bold text-foreground mt-1">
-              {viewingJob?.title}
-            </DialogTitle>
-            <DialogDescription className="text-xs text-muted-foreground">
-              {viewingJob?.short_description}
-            </DialogDescription>
-          </DialogHeader>
+          {/* Job Details Modal (opened from Wallet History or Card) */}
+          <Dialog open={!!viewingJob} onOpenChange={(open) => !open && setViewingJob(null)}>
+            <DialogContent className="max-w-md">
+              <DialogHeader>
+                <div className="flex items-center gap-2">
+                  <Badge variant="outline" className="text-xs">
+                    {viewingJob?.work_status === "completed" ? "Completed Job" : "Claimed Job"}
+                  </Badge>
+                  {viewingJob?.approved_cash_amount && (
+                    <Badge variant="secondary" className="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-xs font-semibold">
+                      Paid ₹{viewingJob.approved_cash_amount}
+                    </Badge>
+                  )}
+                </div>
+                <DialogTitle className="text-base font-bold text-foreground mt-1">
+                  {viewingJob?.title}
+                </DialogTitle>
+                <DialogDescription className="text-xs text-muted-foreground">
+                  {viewingJob?.short_description}
+                </DialogDescription>
+              </DialogHeader>
 
-          <div className="space-y-3 py-2 text-xs">
-            {/* Location & Dates */}
-            <div className="rounded-md border bg-muted/30 p-2.5 space-y-1.5 text-muted-foreground">
-              <div className="flex items-center gap-1.5">
-                <MapPin className="h-3.5 w-3.5 text-primary shrink-0" />
-                <span className="font-medium text-foreground">{viewingJob?.location}</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <Calendar className="h-3.5 w-3.5 text-primary shrink-0" />
-                <span>
-                  {viewingJob?.start_date ? new Date(viewingJob.start_date).toLocaleDateString() : ""} –{" "}
-                  {viewingJob?.end_date ? new Date(viewingJob.end_date).toLocaleDateString() : ""}
-                </span>
-              </div>
-            </div>
-
-            {/* Confidential Job Explanation & Contact Details */}
-            {viewingJob?.details ? (
-              <div className="rounded-md border border-primary/25 bg-primary/5 p-3 space-y-2">
-                <p className="font-semibold text-primary text-[11px] uppercase tracking-wider">
-                  Confidential Job Details
-                </p>
-                {viewingJob.details.job_explanation && (
-                  <p className="text-xs text-foreground/90 whitespace-pre-wrap leading-relaxed">
-                    {viewingJob.details.job_explanation}
-                  </p>
-                )}
-                <div className="pt-2 border-t border-border/50 space-y-1">
+              <div className="space-y-3 py-2 text-xs">
+                {/* Location & Dates */}
+                <div className="rounded-md border bg-muted/30 p-2.5 space-y-1.5 text-muted-foreground">
                   <div className="flex items-center gap-1.5">
-                    <User className="h-3.5 w-3.5 text-muted-foreground" />
-                    <span className="font-medium text-foreground">{viewingJob.details.contact_person_name}</span>
+                    <MapPin className="h-3.5 w-3.5 text-primary shrink-0" />
+                    <span className="font-medium text-foreground">{viewingJob?.location}</span>
                   </div>
                   <div className="flex items-center gap-1.5">
-                    <Phone className="h-3.5 w-3.5 text-muted-foreground" />
-                    <a
-                      href={`tel:${viewingJob.details.contact_phone_number}`}
-                      className="font-medium text-primary hover:underline"
-                    >
-                      {viewingJob.details.contact_phone_number}
-                    </a>
+                    <Calendar className="h-3.5 w-3.5 text-primary shrink-0" />
+                    <span>
+                      {viewingJob?.start_date ? new Date(viewingJob.start_date).toLocaleDateString() : ""} –{" "}
+                      {viewingJob?.end_date ? new Date(viewingJob.end_date).toLocaleDateString() : ""}
+                    </span>
                   </div>
                 </div>
-              </div>
-            ) : (
-              <div className="rounded-md border bg-muted/40 p-2.5 text-xs text-muted-foreground">
-                No contact details available.
-              </div>
-            )}
 
-            {/* Work Notes / Remarks */}
-            {viewingJob?.remarks && (
-              <div className="rounded-md border bg-muted/20 p-2.5 text-xs">
-                <span className="font-medium text-foreground">Completion Notes:</span>
-                <p className="mt-0.5 text-muted-foreground">{viewingJob.remarks}</p>
+                {/* Confidential Job Explanation & Contact Details */}
+                {viewingJob?.details ? (
+                  <div className="rounded-md border border-primary/25 bg-primary/5 p-3 space-y-2">
+                    <p className="font-semibold text-primary text-[11px] uppercase tracking-wider">
+                      Confidential Job Details
+                    </p>
+                    {viewingJob.details.job_explanation && (
+                      <p className="text-xs text-foreground/90 whitespace-pre-wrap leading-relaxed">
+                        {viewingJob.details.job_explanation}
+                      </p>
+                    )}
+                    <div className="pt-2 border-t border-border/50 space-y-1">
+                      <div className="flex items-center gap-1.5">
+                        <User className="h-3.5 w-3.5 text-muted-foreground" />
+                        <span className="font-medium text-foreground">{viewingJob.details.contact_person_name}</span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <Phone className="h-3.5 w-3.5 text-muted-foreground" />
+                        <a
+                          href={`tel:${viewingJob.details.contact_phone_number}`}
+                          className="font-medium text-primary hover:underline"
+                        >
+                          {viewingJob.details.contact_phone_number}
+                        </a>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="rounded-md border bg-muted/40 p-2.5 text-xs text-muted-foreground">
+                    No contact details available.
+                  </div>
+                )}
+
+                {/* Work Notes / Remarks */}
+                {viewingJob?.remarks && (
+                  <div className="rounded-md border bg-muted/20 p-2.5 text-xs">
+                    <span className="font-medium text-foreground">Completion Notes:</span>
+                    <p className="mt-0.5 text-muted-foreground">{viewingJob.remarks}</p>
+                  </div>
+                )}
               </div>
-            )}
-          </div>
 
-          <DialogFooter className="flex-row justify-between sm:justify-between gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                const targetJob = viewingJob;
-                setViewingJob(null);
-                setWalletModalType(null);
-                if (targetJob) {
-                  setActiveTab(targetJob.work_status === "completed" ? "completed" : "claimed");
-                  setTimeout(() => {
-                    const el = document.getElementById(`job-${targetJob.id}`);
-                    el?.scrollIntoView({ behavior: "smooth", block: "center" });
-                  }, 150);
-                }
-              }}
-            >
-              View in Tab List
-            </Button>
-            <Button size="sm" onClick={() => setViewingJob(null)}>
-              Close
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
+              <DialogFooter className="flex-row justify-between sm:justify-between gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    const targetJob = viewingJob;
+                    setViewingJob(null);
+                    setWalletModalType(null);
+                    if (targetJob) {
+                      setActiveTab(targetJob.work_status === "completed" ? "completed" : "claimed");
+                      setTimeout(() => {
+                        const el = document.getElementById(`job-${targetJob.id}`);
+                        el?.scrollIntoView({ behavior: "smooth", block: "center" });
+                      }, 150);
+                    }
+                  }}
+                >
+                  View in Tab List
+                </Button>
+                <Button size="sm" onClick={() => setViewingJob(null)}>
+                  Close
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
 
           {/* TAB 1: AVAILABLE JOBS */}
           <TabsContent value="available" className="mt-4">
@@ -869,7 +854,7 @@ const saveProfileMutation = useMutation({
                 </p>
               </div>
             ) : (
-                            filteredTransactions.map((tx) => (
+              filteredTransactions.map((tx) => (
                 <div
                   key={tx.id}
                   onClick={() => handleViewJobDetails(tx.job_id)}
@@ -904,13 +889,13 @@ const saveProfileMutation = useMutation({
                     ) : (
                       <span className="text-amber-600">+{tx.amount} Points</span>
                     )}
-                                   </div>
+                  </div>
                 </div>
               ))
             )}
           </div>
 
-                   <DialogFooter>
+          <DialogFooter>
             <Button variant="outline" size="sm" onClick={() => setWalletModalType(null)}>
               Close
             </Button>
@@ -918,6 +903,7 @@ const saveProfileMutation = useMutation({
         </DialogContent>
       </Dialog>
 
+      {/* Staff Profile Details Dialog */}
       <Dialog open={profileOpen} onOpenChange={setProfileOpen}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
           <DialogHeader>
@@ -971,10 +957,10 @@ const saveProfileMutation = useMutation({
                   Selected Job Categories
                 </h4>
                 <div className="flex flex-wrap gap-1.5 pt-1">
-                  {staffProfile.selected_categories.length > 0 ? (
+                  {staffProfile.selected_categories && staffProfile.selected_categories.length > 0 ? (
                     staffProfile.selected_categories.map((cat, idx) => (
                       <Badge key={idx} variant="secondary" className="text-xs">
-                        {cat}
+                        {typeof cat === "string" ? cat : (cat as any)?.name || String(cat)}
                       </Badge>
                     ))
                   ) : staffProfile.primary_category ? (
@@ -1032,8 +1018,6 @@ const saveProfileMutation = useMutation({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-
     </div>
   );
 }
-
