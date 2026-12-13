@@ -463,7 +463,30 @@ function StaffDashboardPage() {
             <p className="text-xs text-muted-foreground">View matching jobs and manage your assignments</p>
           </div>
 
-          <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2">
+  <Button
+    variant="outline"
+    size="sm"
+    onClick={() => setProfileOpen(true)}
+  >
+    <User className="mr-1.5 h-3.5 w-3.5" />
+    My Profile
+  </Button>
+  <Button
+    variant="outline"
+    size="sm"
+    onClick={() => refetch()}
+    disabled={isLoading || isRefetching}
+  >
+    <RotateCw className={`mr-1.5 h-3.5 w-3.5 ${isRefetching ? "animate-spin" : ""}`} />
+    Refresh
+  </Button>
+  <Button variant="ghost" size="sm" onClick={handleSignOut} className="text-muted-foreground">
+    <LogOut className="mr-1.5 h-3.5 w-3.5" />
+    Sign Out
+  </Button>
+</div>
+
             <Button
               variant="outline"
               size="sm"
