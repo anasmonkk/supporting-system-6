@@ -97,6 +97,24 @@ export const resetStaffPasswordWithDob = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+export const listPublicJobCategories = createServerFn({ method: "GET" }).handler(async () => {
+  const { data, error } = await supabaseAdmin
+    .from("job_categories")
+    .select("id, name, description")
+    .eq("is_active", true)
+    .order("name");
+
+  if (error) {
+    throw new Error(error.message || "Failed to fetch categories.");
+  }
+
+  return (data || []).map((cat) => ({
+    id: cat.id,
+    label: cat.description ? `${cat.name} (${cat.description})` : cat.name,
+  }));
+});
+
+
 // 1. Edit Staff Member
 export const updateStaffMember = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
