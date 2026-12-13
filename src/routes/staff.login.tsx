@@ -234,11 +234,21 @@ function StaffLoginPage() {
         setMobile(form.mobile_number);
         setRegSuccess(false);
       }, 2000);
-    } catch (err: any) {
-      setRegError(err.message || "Failed to register profile. Please try again.");
+        } catch (err: any) {
+      let message = err.message || "Failed to register profile. Please try again.";
+      try {
+        const parsed = JSON.parse(message);
+        if (Array.isArray(parsed) && parsed.length > 0 && parsed[0]?.message) {
+          message = parsed.map((issue: any) => issue.message).join(", ");
+        }
+      } catch {
+        // Keep original message if it's not JSON
+      }
+      setRegError(message);
     } finally {
       setRegLoading(false);
     }
+
   }
 
   function handleCopyDetails() {
