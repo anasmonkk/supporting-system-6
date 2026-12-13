@@ -263,29 +263,26 @@ function ClaimedJobCard({
         </div>
       </CardContent>
 
-      <CardFooter className="pt-2">
-        {isCompleted ? (
-          <Button
-            variant="outline"
-            className="w-full text-xs"
-            size="sm"
-            onClick={() => onOpenStatusModal(job)}
-          >
-            <FileText className="mr-1.5 h-3.5 w-3.5" />
-            View / Edit Notes
-          </Button>
-        ) : (
-          <Button
-            variant="outline"
-            className="w-full text-xs border-emerald-600/50 hover:bg-emerald-50 hover:text-emerald-700 dark:hover:bg-emerald-950/30"
-            size="sm"
-            onClick={() => onOpenStatusModal(job)}
-          >
-            <CheckCircle2 className="mr-1.5 h-3.5 w-3.5 text-emerald-600" />
-            Update Status / Mark Completed
-          </Button>
-        )}
+           <CardFooter className="pt-2">
+        <Button
+          className="w-full"
+          size="sm"
+          onClick={() => onClaim(job.id)}
+          disabled={isClaiming || remainingSlots === 0}
+        >
+          {isClaiming ? (
+            <>
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              Claiming...
+            </>
+          ) : remainingSlots === 0 ? (
+            "No Slots Available"
+          ) : (
+            "Claim Job"
+          )}
+        </Button>
       </CardFooter>
+
     </Card>
   );
 }
