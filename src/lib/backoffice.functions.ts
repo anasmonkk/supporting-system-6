@@ -120,7 +120,7 @@ export const getStaffProfileDetails = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
-    // 1. Fetch auth metadata (address, preferences, etc.)
+    // 1. Fetch user auth metadata
     const { data: authData, error: authError } = await supabaseAdmin.auth.admin.getUserById(
       context.userId
     );
@@ -130,7 +130,7 @@ export const getStaffProfileDetails = createServerFn({ method: "GET" })
 
     const meta = (authData.user.user_metadata || {}) as Record<string, any>;
 
-    // 2. Fetch staff member record with joined location & primary category (using user_id, NOT id)
+    // 2. Fetch staff member record with joined location and primary category
     const { data: staffMember } = await supabaseAdmin
       .from("staff_members")
       .select(`
@@ -158,17 +158,17 @@ export const getStaffProfileDetails = createServerFn({ method: "GET" })
       .eq("user_id", context.userId)
       .maybeSingle();
 
-    // 4. Resolve selected category keys and UUIDs into readable labels
+    // 4. Resolve selected job category slugs & UUIDs
     const CATEGORY_NAMES: Record<string, string> = {
-      accounts: "Accounts / അക്കൗണ്ട്സ്",
-      data_entry: "Data Entry / ഡാറ്റ എൻട്രി",
-      tele_calling: "Tele-Calling / ടെലി കോളിംഗ്",
-      product_promo: "Product Promotion / ഉൽപ്പന്ന പ്രമോഷൻ",
-      customer_support: "Customer Support / കസ്റ്റമർ സപ്പോർട്ട്",
-      complaints: "Complaint Handling / പരാതി കൈകാര്യം ചെയ്യൽ",
-      online_office: "Online Office Work / ഓൺലൈൻ ഓഫീസ് ജോലി",
-      social_media: "Social Media Promotion / സോഷ്യൽ മീഡിയ പ്രമോഷൻ",
-      field_work: "Field Work / ഫീൽഡ് വർക്ക്",
+      accounts: "അക്കൗണ്ട്സ് / Accounts",
+      data_entry: "ഡാറ്റ എൻട്രി / Data Entry",
+      tele_calling: "ടെലി കോളിംഗ് / Tele-Calling",
+      product_promo: "ഉൽപ്പന്ന പ്രമോഷൻ / Product Promotion",
+      customer_support: "കസ്റ്റമർ സപ്പോർട്ട് / Customer Support",
+      complaints: "പരാതി കൈകാര്യം ചെയ്യൽ / Complaint Handling",
+      online_office: "ഓൺലൈൻ ഓഫീസ് ജോലി / Online Office Work",
+      social_media: "സോഷ്യൽ മീഡിയ പ്രമോഷൻ / Social Media Promotion",
+      field_work: "ഫീൽഡ് വർക്ക് / Field Work",
     };
 
     const rawPreferences = Array.isArray(meta["job_preferences"])
@@ -179,7 +179,7 @@ export const getStaffProfileDetails = createServerFn({ method: "GET" })
       (pref) => CATEGORY_NAMES[pref] || pref
     );
 
-    // If UUIDs are present, resolve them against job_categories table
+    // If UUIDs were selected from dynamic categories, resolve their names
     const uuidCandidates = rawPreferences.filter((p) =>
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(p)
     );
