@@ -259,14 +259,22 @@ export const registerStaffProfile = createServerFn({ method: "POST" })
       password: data.password,
       phone_confirm: true,
       ...(data.email ? { email: data.email, email_confirm: true } : {}),
-      user_metadata: {
+           user_metadata: {
         full_name: data.full_name,
         marital_status: data.marital_status,
         whatsapp_number: data.whatsapp_number,
         education: data.education,
         work_mode: data.work_mode,
         payment_preference: data.payment_preference,
+        full_address: data.full_address,
+        district: data.district,
+        job_preferences: data.job_preferences,
+        available_device: data.available_device,
+        internet_facility: data.internet_facility,
+        daily_availability: data.daily_availability,
+        previous_experience: data.previous_experience,
       },
+
     });
 
     if (authError || !created.user) {
