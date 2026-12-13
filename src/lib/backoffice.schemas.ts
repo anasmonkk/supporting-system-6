@@ -59,7 +59,7 @@ export const staffPublicRegisterSchema = z
     // 02. Address Details / വിലാസ വിവരങ്ങൾ
     full_address: z.string().trim().min(5, "Full address is required."),
     district: z.string().min(1, "Select district."),
-    panchayath_id: z.string().trim().optional().or(z.literal("")),
+    panchayath_id: z.string().uuid("Choose a panchayath."),
     ward_number: z.coerce.number().min(1, "Enter a valid ward number.").max(100),
 
     // 03. Educational Qualification / വിദ്യാഭ്യാസ യോഗ്യത

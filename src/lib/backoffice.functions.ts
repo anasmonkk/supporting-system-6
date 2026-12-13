@@ -190,6 +190,7 @@ export const registerStaffProfile = createServerFn({ method: "POST" })
       .from("panchayaths")
       .select("id")
       .eq("id", data.panchayath_id)
+      .eq("is_active", true)
       .maybeSingle();
 
     if (!panchayath) {
@@ -202,7 +203,25 @@ export const registerStaffProfile = createServerFn({ method: "POST" })
       .select("id")
       .eq("panchayath_id", data.panchayath_id)
       .eq("ward_number", data.ward_number)
+      .eq("is_active", true)
       .maybeSingle();
+
+    let assignedWard = ward;
+    if (!assignedWard) {
+      const { data: fallbackWard, error: fallbackWardError } = await supabaseAdmin
+        .from("wards")
+        .select("id")
+        .eq("panchayath_id", data.panchayath_id)
+        .eq("is_active", true)
+        .order("ward_number")
+        .limit(1)
+        .maybeSingle();
+
+      if (fallbackWardError || !fallbackWard) {
+        throw new Error("No active wards are available for this Panchayath.");
+      }
+      assignedWard = fallbackWard;
+    }
 
     // Default primary job category (or first available)
     const { data: primaryCategory } = await supabaseAdmin
@@ -221,7 +240,7 @@ export const registerStaffProfile = createServerFn({ method: "POST" })
       phone: `+91${data.mobile_number}`,
       password: data.password,
       phone_confirm: true,
-      email: data.email || undefined,
+      ...(data.email ? { email: data.email } : {}),
       user_metadata: {
         full_name: data.full_name,
         marital_status: data.marital_status,
@@ -257,7 +276,7 @@ export const registerStaffProfile = createServerFn({ method: "POST" })
     await supabaseAdmin.from("staff_members").insert({
       user_id: userId,
       panchayath_id: data.panchayath_id,
-      ward_id: ward?.id || (await supabaseAdmin.from("wards").select("id").eq("panchayath_id", data.panchayath_id).limit(1).single()).data?.id!,
+      ward_id: assignedWard.id,
       ward_number: data.ward_number,
       job_category_id: primaryCategory.id,
       is_active: true,
