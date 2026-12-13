@@ -186,6 +186,61 @@ export const listPublicPanchayaths = createServerFn({ method: "GET" })
     return data ?? [];
   });
 
+export const getStaffProfileDetails = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const userId = context.userId;
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
+    // 1. Fetch auth user metadata
+    const { data: userData } = await supabaseAdmin.auth.admin.getUserById(userId);
+    const meta = userData?.user?.user_metadata || {};
+
+    // 2. Fetch profile and staff membership details with panchayath & primary category
+    const { data: staffMember } = await supabaseAdmin
+      .from("staff_members")
+      .select(`
+        ward_number,
+        is_active,
+        created_at,
+        panchayaths ( name, district ),
+        job_categories ( name )
+      `)
+      .eq("user_id", userId)
+      .maybeSingle();
+
+    const { data: profile } = await supabaseAdmin
+      .from("profiles")
+      .select("full_name, mobile_number, date_of_birth")
+      .eq("user_id", userId)
+      .maybeSingle();
+
+    return {
+      full_name: profile?.full_name || meta.full_name || "Staff Member",
+      mobile_number: profile?.mobile_number || userData?.user?.phone || "",
+      email: userData?.user?.email || "",
+      whatsapp_number: meta.whatsapp_number || "",
+      date_of_birth: profile?.date_of_birth || "",
+      marital_status: meta.marital_status || "",
+      full_address: meta.full_address || "",
+      district: (staffMember?.panchayaths as any)?.district || meta.district || "",
+      panchayath_name: (staffMember?.panchayaths as any)?.name || "",
+      ward_number: staffMember?.ward_number || meta.ward_number || "",
+      education: meta.education || "",
+      job_preferences: (meta.job_preferences as string[]) || [],
+      primary_category: (staffMember?.job_categories as any)?.name || "",
+      work_mode: meta.work_mode || "",
+      available_device: meta.available_device || "",
+      internet_facility: meta.internet_facility || "",
+      daily_availability: meta.daily_availability || "",
+      previous_experience: meta.previous_experience || "",
+      payment_preference: meta.payment_preference || "",
+      is_active: staffMember?.is_active ?? true,
+      joined_date: staffMember?.created_at || "",
+    };
+  });
+
+
 
 export const registerStaffProfile = createServerFn({ method: "POST" })
   .inputValidator((input) => staffPublicRegisterSchema.parse(input))
