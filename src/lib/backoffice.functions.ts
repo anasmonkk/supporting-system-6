@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { Database } from "@/integrations/supabase/types";
@@ -16,11 +17,10 @@ import {
   staffPasswordResetSchema,
   adminResetStaffPasswordSchema,
   deleteStaffSchema,
-  staffPublicRegisterSchema, // 👈 ADD THIS
+  staffPublicRegisterSchema,
   type AdminPermission,
   type AppRole,
 } from "./backoffice.schemas";
-
 
 type UserSupabase = SupabaseClient<Database>;
 
@@ -55,6 +55,7 @@ async function assertStaffManager(supabase: UserSupabase, userId: string) {
     throw new Error("You do not have permission to manage staff.");
   }
 }
+
 export const resetStaffPasswordWithDob = createServerFn({ method: "POST" })
   .inputValidator((input) => staffPasswordResetSchema.parse(input))
   .handler(async ({ data }) => {
@@ -115,7 +116,7 @@ export const listPublicJobCategories = createServerFn({ method: "GET" }).handler
   }));
 });
 
-// 1. Edit Staff Member (used by /admin/staff)
+// Edit Staff Member (used by /admin/staff)
 export const updateStaffMember = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) => staffEditSchema.parse(input))
@@ -170,23 +171,21 @@ export const updateStaffMember = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
-// 2. Public Panchayaths List (used by /staff/login registration tab)
-export const listPublicPanchayaths = createServerFn({ method: "GET" })
-  .handler(async () => {
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data, error } = await supabaseAdmin
-      .from("panchayaths")
-      .select("id, name, district")
-      .eq("is_active", true)
-      .order("name", { ascending: true });
+// Public Panchayaths List (used by /staff/login registration tab)
+export const listPublicPanchayaths = createServerFn({ method: "GET" }).handler(async () => {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { data, error } = await supabaseAdmin
+    .from("panchayaths")
+    .select("id, name, district")
+    .eq("is_active", true)
+    .order("name", { ascending: true });
 
-    if (error) {
-      throw new Error("Failed to load panchayaths.");
-    }
+  if (error) {
+    throw new Error("Failed to load panchayaths.");
+  }
 
-    return data ?? [];
-  });
-
+  return data ?? [];
+});
 
 export const getStaffProfileDetails = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -195,7 +194,7 @@ export const getStaffProfileDetails = createServerFn({ method: "GET" })
 
     // 1. Fetch user auth metadata
     const { data: authData, error: authError } = await supabaseAdmin.auth.admin.getUserById(
-      context.userId
+      context.userId,
     );
     if (authError || !authData.user) {
       throw new Error("Could not load user account details.");
@@ -247,16 +246,12 @@ export const getStaffProfileDetails = createServerFn({ method: "GET" })
       ? (meta["job_preferences"] as string[])
       : [];
 
-    const resolvedCategories = rawPreferences.map(
-      (slug) => CATEGORY_NAMES[slug] || slug
-    );
+    const resolvedCategories = rawPreferences.map((slug) => CATEGORY_NAMES[slug] || slug);
 
     const panchayathData = staffMember?.panchayaths as
       | { id: string; name: string; district: string }
       | undefined;
-    const categoryData = staffMember?.job_categories as
-      | { id: string; name: string }
-      | undefined;
+    const categoryData = staffMember?.job_categories as { id: string; name: string } | undefined;
 
     return {
       full_name: profile?.full_name || meta["full_name"] || "",
@@ -285,23 +280,25 @@ export const getStaffProfileDetails = createServerFn({ method: "GET" })
 
 export const updateStaffOwnProfile = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: {
-    full_address: string;
-    whatsapp_number: string;
-    marital_status: string;
-    education: string;
-    work_mode: string;
-    available_device: string;
-    internet_facility: string;
-    daily_availability: string;
-    previous_experience: string;
-    payment_preference: string;
-  }) => input)
+  .inputValidator(
+    (input: {
+      full_address: string;
+      whatsapp_number: string;
+      marital_status: string;
+      education: string;
+      work_mode: string;
+      available_device: string;
+      internet_facility: string;
+      daily_availability: string;
+      previous_experience: string;
+      payment_preference: string;
+    }) => input,
+  )
   .handler(async ({ data, context }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
     const { data: authData, error: authError } = await supabaseAdmin.auth.admin.getUserById(
-      context.userId
+      context.userId,
     );
     if (authError || !authData.user) {
       throw new Error("Could not find user account.");
@@ -309,24 +306,21 @@ export const updateStaffOwnProfile = createServerFn({ method: "POST" })
 
     const currentMeta = (authData.user.user_metadata || {}) as Record<string, any>;
 
-    const { error: updateError } = await supabaseAdmin.auth.admin.updateUserById(
-      context.userId,
-      {
-        user_metadata: {
-          ...currentMeta,
-          full_address: data.full_address,
-          whatsapp_number: data.whatsapp_number,
-          marital_status: data.marital_status,
-          education: data.education,
-          work_mode: data.work_mode,
-          available_device: data.available_device,
-          internet_facility: data.internet_facility,
-          daily_availability: data.daily_availability,
-          previous_experience: data.previous_experience,
-          payment_preference: data.payment_preference,
-        },
-      }
-    );
+    const { error: updateError } = await supabaseAdmin.auth.admin.updateUserById(context.userId, {
+      user_metadata: {
+        ...currentMeta,
+        full_address: data.full_address,
+        whatsapp_number: data.whatsapp_number,
+        marital_status: data.marital_status,
+        education: data.education,
+        work_mode: data.work_mode,
+        available_device: data.available_device,
+        internet_facility: data.internet_facility,
+        daily_availability: data.daily_availability,
+        previous_experience: data.previous_experience,
+        payment_preference: data.payment_preference,
+      },
+    });
 
     if (updateError) {
       throw new Error("Failed to update profile. Please try again.");
@@ -334,7 +328,6 @@ export const updateStaffOwnProfile = createServerFn({ method: "POST" })
 
     return { ok: true };
   });
-
 
 export const registerStaffProfile = createServerFn({ method: "POST" })
   .inputValidator((input) => staffPublicRegisterSchema.parse(input))
@@ -349,7 +342,9 @@ export const registerStaffProfile = createServerFn({ method: "POST" })
       .maybeSingle();
 
     if (existingUser) {
-      throw new Error("This mobile number is already registered. Please sign in or reset password.");
+      throw new Error(
+        "This mobile number is already registered. Please sign in or reset password.",
+      );
     }
 
     // 2. Fetch or verify Panchayath and Ward
@@ -390,7 +385,7 @@ export const registerStaffProfile = createServerFn({ method: "POST" })
       assignedWard = fallbackWard;
     }
 
-    // Default primary job category (or first available)
+    // Default primary job category
     const { data: primaryCategory } = await supabaseAdmin
       .from("job_categories")
       .select("id")
@@ -402,13 +397,13 @@ export const registerStaffProfile = createServerFn({ method: "POST" })
       throw new Error("System configuration issue: No active job category found.");
     }
 
-       // 3. Create Auth user
+    // 3. Create Auth user
     const { data: created, error: authError } = await supabaseAdmin.auth.admin.createUser({
       phone: `+91${data.mobile_number}`,
       password: data.password,
       phone_confirm: true,
       ...(data.email ? { email: data.email, email_confirm: true } : {}),
-           user_metadata: {
+      user_metadata: {
         full_name: data.full_name,
         marital_status: data.marital_status,
         whatsapp_number: data.whatsapp_number,
@@ -423,7 +418,6 @@ export const registerStaffProfile = createServerFn({ method: "POST" })
         daily_availability: data.daily_availability,
         previous_experience: data.previous_experience,
       },
-
     });
 
     if (authError || !created.user) {
@@ -432,7 +426,7 @@ export const registerStaffProfile = createServerFn({ method: "POST" })
 
     const userId = created.user.id;
 
-       // 4. Update Profile (mark inactive until admin approves)
+    // 4. Update Profile (mark inactive until admin approves)
     await supabaseAdmin
       .from("profiles")
       .update({
@@ -444,9 +438,7 @@ export const registerStaffProfile = createServerFn({ method: "POST" })
       .eq("user_id", userId);
 
     // 5. Assign 'staff' role
-    await supabaseAdmin
-      .from("user_roles")
-      .insert({ user_id: userId, role: "staff" });
+    await supabaseAdmin.from("user_roles").insert({ user_id: userId, role: "staff" });
 
     // 6. Create staff membership record as pending approval
     await supabaseAdmin.from("staff_members").insert({
@@ -482,7 +474,7 @@ export const registerStaffProfile = createServerFn({ method: "POST" })
         (c) =>
           c.id === pref ||
           (SLUG_PATTERNS[pref] && SLUG_PATTERNS[pref].test(c.name)) ||
-          c.name.toLowerCase() === pref.toLowerCase()
+          c.name.toLowerCase() === pref.toLowerCase(),
       );
       if (match && !categoryRowsToInsert.some((r) => r.category_id === match.id)) {
         categoryRowsToInsert.push({ user_id: userId, category_id: match.id });
@@ -494,9 +486,32 @@ export const registerStaffProfile = createServerFn({ method: "POST" })
     }
 
     return { ok: true, mobile_number: data.mobile_number };
+  });
 
+// Approve Pending Staff Member (used by /admin/staff)
+export const approveStaffMember = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => z.object({ user_id: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }) => {
+    await assertStaffManager(context.supabase, context.userId);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
-// 2. Admin Reset Password
+    const { error: staffError } = await supabaseAdmin
+      .from("staff_members")
+      .update({ approval_status: "approved", is_active: true })
+      .eq("user_id", data.user_id);
+    if (staffError) throw new Error("Could not approve staff member: " + staffError.message);
+
+    const { error: profileError } = await supabaseAdmin
+      .from("profiles")
+      .update({ is_active: true })
+      .eq("user_id", data.user_id);
+    if (profileError) throw new Error("Could not activate staff profile: " + profileError.message);
+
+    return { ok: true };
+  });
+
+// Admin Reset Password
 export const adminResetStaffPassword = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) => adminResetStaffPasswordSchema.parse(input))
@@ -512,7 +527,7 @@ export const adminResetStaffPassword = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
-// 3. Delete Staff Member
+// Delete Staff Member
 export const deleteStaffMember = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) => deleteStaffSchema.parse(input))
@@ -532,6 +547,7 @@ export const deleteStaffMember = createServerFn({ method: "POST" })
       );
     }
 
+    await supabaseAdmin.from("staff_job_categories").delete().eq("user_id", data.user_id);
     await supabaseAdmin.from("staff_members").delete().eq("user_id", data.user_id);
     await supabaseAdmin.from("user_roles").delete().eq("user_id", data.user_id).eq("role", "staff");
     await supabaseAdmin.from("profiles").delete().eq("user_id", data.user_id);
@@ -616,7 +632,7 @@ export const signInWithMobile = createServerFn({ method: "POST" })
 
     if (staffMember?.approval_status === "pending") {
       throw new Error(
-        "നിങ്ങളുടെ രജിസ്ട്രേഷൻ അഡ്മിൻ പരിശോധനയിലാണ്. അനുമതി ലഭിച്ച ശേഷം ലോഗിൻ ചെയ്യുക. (Your registration is pending admin approval. You will be able to log in once verified by an administrator.)"
+        "നിങ്ങളുടെ രജിസ്ട്രേഷൻ അഡ്മിൻ പരിശോധനയിലാണ്. അനുമതി ലഭിച്ച ശേഷം ലോഗിൻ ചെയ്യുക. (Your registration is pending admin approval. You will be able to log in once verified by an administrator.)",
       );
     }
 
@@ -628,29 +644,6 @@ export const signInWithMobile = createServerFn({ method: "POST" })
       access_token: sessionData.session.access_token,
       refresh_token: sessionData.session.refresh_token,
       user_id: profile.user_id,
-    };
-  });
-
-      global: {
-        fetch: (input, init) => {
-          const headers = new Headers(init?.headers);
-          if (key.startsWith("sb_") && headers.get("Authorization") === `Bearer ${key}`) {
-            headers.delete("Authorization");
-          }
-          headers.set("apikey", key);
-          return fetch(input, { ...init, headers });
-        },
-      },
-    });
-    const { data: signInData, error: signInError } = await authClient.auth.signInWithPassword({
-      email: loginEmail,
-      password: data.password,
-    });
-    if (signInError || !signInData.session) throw invalidCredentials;
-
-    return {
-      access_token: signInData.session.access_token,
-      refresh_token: signInData.session.refresh_token,
     };
   });
 
@@ -696,7 +689,6 @@ export const createFirstSuperAdmin = createServerFn({ method: "POST" })
 export const getCurrentUserAccess = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<BackOfficeAccess | null> => {
-    // 1. Fetch profile, roles, and permissions concurrently
     const [profileResult, rolesResult, permissionsResult] = await Promise.all([
       context.supabase
         .from("profiles")
@@ -1021,8 +1013,9 @@ export const getDashboardMetrics = createServerFn({ method: "GET" })
       context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" }),
       context.supabase.rpc("has_role", { _user_id: context.userId, _role: "super_admin" }),
     ]);
-    if (!isAdmin && !isSuperAdmin)
+    if (!isAdmin && !isSuperAdmin) {
       throw new Error("You do not have access to the admin dashboard.");
+    }
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const [panchayaths, wards, categories, staff, admins] = await Promise.all([
@@ -1080,7 +1073,7 @@ export const listStaffDirectory = createServerFn({ method: "GET" })
 
     const { data: members, error: memberError } = await context.supabase
       .from("staff_members")
-      .select("user_id, panchayath_id, ward_id, job_category_id, is_active")
+      .select("user_id, panchayath_id, ward_id, job_category_id, is_active, approval_status")
       .order("created_at", { ascending: false });
     if (memberError) throw new Error("Could not load the staff directory.");
     if (!members?.length) return [];
@@ -1089,28 +1082,52 @@ export const listStaffDirectory = createServerFn({ method: "GET" })
     const [
       { data: profiles, error: profileError },
       { data: performanceRows, error: performanceError },
+      { data: staffCategories },
+      { data: allJobCategories },
     ] = await Promise.all([
       context.supabase
         .from("profiles")
         .select("user_id, full_name, mobile_number, date_of_birth")
         .in("user_id", userIds),
       context.supabase.rpc("get_staff_performance", { _staff_ids: userIds }),
+      context.supabase
+        .from("staff_job_categories")
+        .select("user_id, category_id")
+        .in("user_id", userIds),
+      context.supabase.from("job_categories").select("id, name"),
     ]);
 
     if (profileError) throw new Error("Could not load staff profiles.");
     if (performanceError) throw new Error("Could not load staff performance.");
 
     const profileById = new Map((profiles ?? []).map((profile) => [profile.user_id, profile]));
-    const performanceByStaffId = new Map((performanceRows ?? []).map((row) => [row.staff_id, row]));
+    const performanceByStaffId = new Map(
+      (performanceRows ?? []).map((row) => [row.staff_id, row]),
+    );
+
+    const categoryNameMap = new Map((allJobCategories ?? []).map((c) => [c.id, c.name]));
+    const categoriesByUserId = new Map<string, Array<{ id: string; name: string }>>();
+    for (const sc of staffCategories ?? []) {
+      const list = categoriesByUserId.get(sc.user_id) ?? [];
+      const catName = categoryNameMap.get(sc.category_id);
+      if (catName) {
+        list.push({ id: sc.category_id, name: catName });
+      }
+      categoriesByUserId.set(sc.user_id, list);
+    }
 
     return members.map((member) => {
       const profile = profileById.get(member.user_id);
       return {
         ...member,
+        approval_status: member.approval_status ?? "approved",
+        selected_categories: categoriesByUserId.get(member.user_id) ?? [],
         full_name: profile?.full_name ?? "Unnamed staff member",
         mobile_number: profile?.mobile_number ?? "",
         date_of_birth: profile?.date_of_birth ?? null,
-        performance: normalizeStaffPerformance(performanceByStaffId.get(member.user_id) ?? null),
+        performance: normalizeStaffPerformance(
+          performanceByStaffId.get(member.user_id) ?? null,
+        ),
       };
     });
   });
