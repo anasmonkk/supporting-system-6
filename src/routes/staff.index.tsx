@@ -121,6 +121,16 @@ function StaffJobCard({
       </CardContent>
 
       <CardFooter className="pt-2">
+<Button
+  variant="outline"
+  size="sm"
+  onClick={() => setProfileOpen(true)}
+>
+  <User className="mr-1.5 h-3.5 w-3.5" />
+  My Profile
+</Button>
+
+        
         <Button
           className="w-full"
           size="sm"
