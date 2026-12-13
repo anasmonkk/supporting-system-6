@@ -560,7 +560,7 @@ Preferences: ${form.job_preferences.join(", ")}`;
                   <h3 className="font-semibold text-sm text-primary border-b pb-1">
                     04. ജോലി താൽപര്യങ്ങൾ / Job Preferences
                   </h3>
-                  <p className="text-xs text-muted-foreground">താൽപര്യമുള്ള എല്ലാ ജോലികളും തിരഞ്ഞെടുക്കുക / Select all applicable</p>
+                  <p className="text-xs text-muted-foreground">ഒന്നിൽ കൂടുതൽ തിരഞ്ഞെടുക്കാം വരുമാനസാധ്യത വർദ്ധിപ്പിക്കാം  / Select all applicable</p>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                     {jobCategoriesList.map((cat) => (
                       <label key={cat.id} className="flex items-center space-x-2 text-sm cursor-pointer p-1.5 rounded hover:bg-muted/50">
