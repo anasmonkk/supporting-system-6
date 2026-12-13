@@ -907,14 +907,112 @@ function StaffDashboardPage() {
             )}
           </div>
 
-          <DialogFooter>
-
+                   <DialogFooter>
             <Button variant="outline" size="sm" onClick={() => setWalletModalType(null)}>
               Close
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* ⬇️ PASTE THE PROFILE DIALOG RIGHT HERE ⬇️ */}
+      <Dialog open={profileOpen} onOpenChange={setProfileOpen}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-lg">
+              <User className="h-5 w-5 text-primary" /> Staff Profile Details
+            </DialogTitle>
+            <DialogDescription>
+              Your registration information, location jurisdiction, and selected preferences.
+            </DialogDescription>
+          </DialogHeader>
+
+          {loadingProfile ? (
+            <div className="flex flex-col items-center justify-center py-12 text-muted-foreground">
+              <Loader2 className="h-8 w-8 animate-spin" />
+              <p className="mt-2 text-xs">Loading profile information...</p>
+            </div>
+          ) : staffProfile ? (
+            <div className="space-y-5 text-sm">
+              {/* Personal Details */}
+              <div className="rounded-lg border p-3.5 bg-muted/20 space-y-2">
+                <h4 className="font-semibold text-xs tracking-wider uppercase text-muted-foreground">
+                  Personal Information
+                </h4>
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <div><span className="text-muted-foreground">Name:</span> <p className="font-medium">{staffProfile.full_name || "—"}</p></div>
+                  <div><span className="text-muted-foreground">Mobile:</span> <p className="font-medium">+91 {staffProfile.mobile_number || "—"}</p></div>
+                  <div><span className="text-muted-foreground">WhatsApp:</span> <p className="font-medium">{staffProfile.whatsapp_number ? `+91 ${staffProfile.whatsapp_number}` : "—"}</p></div>
+                  <div><span className="text-muted-foreground">Email:</span> <p className="font-medium">{staffProfile.email || "—"}</p></div>
+                  <div><span className="text-muted-foreground">DOB:</span> <p className="font-medium">{staffProfile.date_of_birth || "—"}</p></div>
+                  <div><span className="text-muted-foreground">Marital Status:</span> <p className="font-medium capitalize">{staffProfile.marital_status || "—"}</p></div>
+                  <div className="col-span-2"><span className="text-muted-foreground">Education:</span> <p className="font-medium">{staffProfile.education || "—"}</p></div>
+                </div>
+              </div>
+
+              {/* Location & Jurisdiction */}
+              <div className="rounded-lg border p-3.5 bg-muted/20 space-y-2">
+                <h4 className="font-semibold text-xs tracking-wider uppercase text-muted-foreground">
+                  Address & Location
+                </h4>
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <div className="col-span-2"><span className="text-muted-foreground">Address:</span> <p className="font-medium">{staffProfile.full_address || "—"}</p></div>
+                  <div><span className="text-muted-foreground">Panchayath:</span> <p className="font-medium">{staffProfile.panchayath_name || "—"}</p></div>
+                  <div><span className="text-muted-foreground">Ward No:</span> <p className="font-medium">{staffProfile.ward_number || "—"}</p></div>
+                  <div><span className="text-muted-foreground">District:</span> <p className="font-medium capitalize">{staffProfile.district || "—"}</p></div>
+                </div>
+              </div>
+
+              {/* Selected Job Categories */}
+              <div className="rounded-lg border p-3.5 bg-muted/20 space-y-2">
+                <h4 className="font-semibold text-xs tracking-wider uppercase text-muted-foreground">
+                  Selected Job Categories
+                </h4>
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {staffProfile.selected_categories.length > 0 ? (
+                    staffProfile.selected_categories.map((cat, idx) => (
+                      <Badge key={idx} variant="secondary" className="text-xs">
+                        {cat}
+                      </Badge>
+                    ))
+                  ) : staffProfile.primary_category ? (
+                    <Badge variant="secondary" className="text-xs">
+                      {staffProfile.primary_category}
+                    </Badge>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">No specific category selected.</p>
+                  )}
+                </div>
+              </div>
+
+              {/* Work Availability & Payment */}
+              <div className="rounded-lg border p-3.5 bg-muted/20 space-y-2">
+                <h4 className="font-semibold text-xs tracking-wider uppercase text-muted-foreground">
+                  Work Setup & Payment
+                </h4>
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <div><span className="text-muted-foreground">Work Mode:</span> <p className="font-medium capitalize">{staffProfile.work_mode || "—"}</p></div>
+                  <div><span className="text-muted-foreground">Daily Time:</span> <p className="font-medium">{staffProfile.daily_availability || "—"}</p></div>
+                  <div><span className="text-muted-foreground">Device:</span> <p className="font-medium capitalize">{staffProfile.available_device || "—"}</p></div>
+                  <div><span className="text-muted-foreground">Internet:</span> <p className="font-medium capitalize">{staffProfile.internet_facility || "—"}</p></div>
+                  <div className="col-span-2"><span className="text-muted-foreground">Payment Preference:</span> <p className="font-medium capitalize">{staffProfile.payment_preference || "—"}</p></div>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">Unable to load profile details.</p>
+          )}
+
+          <DialogFooter>
+            <Button variant="outline" size="sm" onClick={() => setProfileOpen(false)}>
+              Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      {/* ⬆️ END OF PROFILE DIALOG ⬆️ */}
+
     </div>
   );
 }
+
