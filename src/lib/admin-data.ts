@@ -27,20 +27,33 @@ export const locationsQueryOptions = queryOptions({
   queryKey: ["backoffice", "locations"],
   staleTime: 300_000, // 5 minutes cache
   queryFn: async () => {
-    const { data, error } = await supabase
-      .from("panchayaths")
-      .select("id, name, district, ward_count, is_active, is_demo")
-      .order("name");
+    const [
+      { data: panchayaths, error: panchayathsError },
+      { data: wards, error: wardsError },
+    ] = await Promise.all([
+      supabase
+        .from("panchayaths")
+        .select("id, name, district, ward_count, is_active, is_demo")
+        .order("name"),
+      supabase
+        .from("wards")
+        .select("id, panchayath_id, ward_number, ward_name, is_active")
+        .order("ward_number"),
+    ]);
 
-    if (error) {
+    if (panchayathsError) {
       throw new Error("Could not load panchayaths.");
+    }
+    if (wardsError) {
+      throw new Error("Could not load wards.");
     }
 
     return {
-      panchayaths: (data ?? []).map((p) => ({
+      panchayaths: (panchayaths ?? []).map((p) => ({
         ...p,
         ward_count: p.ward_count ?? 1,
       })) as PanchayathRecord[],
+      wards: wards ?? [],
     };
   },
 });

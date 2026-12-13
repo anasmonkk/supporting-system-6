@@ -76,10 +76,17 @@ import {
   approveStaffMember,
 } from "@/lib/backoffice.functions";
 import type { StaffDirectoryMember } from "@/lib/backoffice.functions";
-import type { StaffPerformanceJob } from "@/lib/staff-performance";
 import { canAccessModule, staffCreateSchema } from "@/lib/backoffice.schemas";
 import { createWardNumbers } from "@/lib/location-utils";
 import { supabase } from "@/integrations/supabase/client";
+
+type StaffAssignmentSummary = {
+  job_id: string;
+  title: string;
+  work_status: string;
+  work_type: string;
+  applied_at: string;
+};
 
 export const Route = createFileRoute("/admin/staff")({
   beforeLoad: async () => {
@@ -127,7 +134,7 @@ export function AdminStaffPage() {
   const [deleteBusy, setDeleteBusy] = useState(false);
 
   const [performanceStaff, setPerformanceStaff] = useState<StaffDirectoryMember | null>(null);
-  const [performanceJobs, setPerformanceJobs] = useState<StaffPerformanceJob[]>([]);
+  const [performanceJobs, setPerformanceJobs] = useState<StaffAssignmentSummary[]>([]);
   const [loadingPerformanceJobs, setLoadingPerformanceJobs] = useState(false);
 
   const [approvingUserId, setApprovingUserId] = useState<string | null>(null);
@@ -184,8 +191,7 @@ export function AdminStaffPage() {
           data.map((row: any) => ({
             job_id: row.job_id,
             title: row.jobs?.title ?? "Unknown job",
-            status: row.status,
-            work_status: row.work_status,
+            work_status: row.work_status ?? "assigned",
             work_type: row.jobs?.work_type ?? "on_field",
             applied_at: row.applied_at,
           }))
@@ -401,7 +407,7 @@ export function AdminStaffPage() {
       <AdminPageHeader
         title="Staff Directory"
         description="Registered local workforce across panchayaths and wards."
-        actions={
+        action={
           canManageStaff && (
             <Button
               onClick={() => {
@@ -656,11 +662,11 @@ export function AdminStaffPage() {
                   <p className="text-sm text-muted-foreground">Total payout</p>
                   <p className="mt-2 text-2xl font-semibold flex items-center">
                     <IndianRupee className="mr-0.5 size-5" />
-                    {performanceStaff.performance.approvedCashAmount.toLocaleString("en-IN")}
+                    {performanceStaff.performance.totalCashEarned.toLocaleString("en-IN")}
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground flex items-center">
                     <Award className="mr-1 size-3 text-amber-500" />
-                    {performanceStaff.performance.approvedPointsAmount} points earned
+                    {performanceStaff.performance.totalPointsEarned} points earned
                   </p>
                 </Card>
               </div>
@@ -723,8 +729,9 @@ export function AdminStaffPage() {
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-4 py-4">
-              <FormField label="Full Name" error={undefined}>
+              <FormField id="edit-full-name" label="Full Name">
                 <Input
+                  id="edit-full-name"
                   value={editFullName}
                   onChange={(e) => setEditFullName(e.target.value)}
                   placeholder="Staff member full name"
@@ -732,14 +739,23 @@ export function AdminStaffPage() {
                 />
               </FormField>
 
-              <FormField label="Mobile Number" error={undefined}>
-                <Input value={editMobile} disabled className="bg-muted text-muted-foreground" />
+              <FormField id="edit-mobile-number" label="Mobile Number">
+                <Input
+                  id="edit-mobile-number"
+                  value={editMobile}
+                  disabled
+                  className="bg-muted text-muted-foreground"
+                />
               </FormField>
 
-              <FormField label="Date of Birth" error={undefined}>
+              <FormField id="edit-date-of-birth" label="Date of Birth">
                 <Popover>
                   <PopoverTrigger asChild>
-                    <Button variant="outline" className="w-full justify-start text-left font-normal">
+                    <Button
+                      id="edit-date-of-birth"
+                      variant="outline"
+                      className="w-full justify-start text-left font-normal"
+                    >
                       <CalendarDays className="mr-2 size-4" />
                       {editDob ? format(editDob, "PPP") : "Select date of birth"}
                     </Button>
@@ -758,7 +774,7 @@ export function AdminStaffPage() {
               </FormField>
 
               <div className="grid grid-cols-2 gap-3">
-                <FormField label="Panchayath" error={undefined}>
+                <FormField id="edit-panchayath" label="Panchayath">
                   <Select
                     value={editPanchayath}
                     onValueChange={(val) => {
@@ -766,7 +782,7 @@ export function AdminStaffPage() {
                       setEditWard("");
                     }}
                   >
-                    <SelectTrigger>
+                    <SelectTrigger id="edit-panchayath">
                       <SelectValue placeholder="Select" />
                     </SelectTrigger>
                     <SelectContent>
@@ -779,13 +795,13 @@ export function AdminStaffPage() {
                   </Select>
                 </FormField>
 
-                <FormField label="Ward" error={undefined}>
+                <FormField id="edit-ward" label="Ward">
                   <Select
                     value={editWard}
                     onValueChange={setEditWard}
                     disabled={!editPanchayath}
                   >
-                    <SelectTrigger>
+                    <SelectTrigger id="edit-ward">
                       <SelectValue placeholder="Select" />
                     </SelectTrigger>
                     <SelectContent>
@@ -799,9 +815,9 @@ export function AdminStaffPage() {
                 </FormField>
               </div>
 
-              <FormField label="Primary Category" error={undefined}>
+              <FormField id="edit-primary-category" label="Primary Category">
                 <Select value={editCategory} onValueChange={setEditCategory}>
-                  <SelectTrigger>
+                  <SelectTrigger id="edit-primary-category">
                     <SelectValue placeholder="Select primary category" />
                   </SelectTrigger>
                   <SelectContent>
@@ -814,7 +830,7 @@ export function AdminStaffPage() {
                 </Select>
               </FormField>
 
-              <InlineError message={editError} />
+              {editError && <InlineError message={editError} />}
             </div>
             <DialogFooter>
               <Button
@@ -844,8 +860,9 @@ export function AdminStaffPage() {
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-4 py-4">
-              <FormField label="New Password" error={undefined}>
+              <FormField id="reset-new-password" label="New Password">
                 <Input
+                  id="reset-new-password"
                   type="password"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
@@ -853,8 +870,9 @@ export function AdminStaffPage() {
                   required
                 />
               </FormField>
-              <FormField label="Confirm Password" error={undefined}>
+              <FormField id="reset-confirm-password" label="Confirm Password">
                 <Input
+                  id="reset-confirm-password"
                   type="password"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
@@ -862,7 +880,7 @@ export function AdminStaffPage() {
                   required
                 />
               </FormField>
-              <InlineError message={resetError} />
+              {resetError && <InlineError message={resetError} />}
             </div>
             <DialogFooter>
               <Button
@@ -890,7 +908,7 @@ export function AdminStaffPage() {
               Are you sure you want to delete {deletingMember?.full_name}? This action cannot be undone. Staff members with completed job records cannot be deleted.
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <InlineError message={deleteError} />
+          {deleteError && <InlineError message={deleteError} />}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={deleteBusy}>Cancel</AlertDialogCancel>
             <AlertDialogAction
@@ -918,16 +936,20 @@ export function AdminStaffPage() {
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-4 py-4">
-              <FormField label="Full Name" error={undefined}>
-                <Input name="full_name" placeholder="Staff member name" required />
+              <FormField id="staff-full-name" label="Full Name">
+                <Input id="staff-full-name" name="full_name" placeholder="Staff member name" required />
               </FormField>
-              <FormField label="Mobile Number" error={undefined}>
-                <Input name="mobile_number" placeholder="10-digit Indian mobile" required />
+              <FormField id="staff-mobile-number" label="Mobile Number">
+                <Input id="staff-mobile-number" name="mobile_number" placeholder="10-digit Indian mobile" required />
               </FormField>
-              <FormField label="Date of Birth" error={undefined}>
+              <FormField id="staff-date-of-birth" label="Date of Birth">
                 <Popover>
                   <PopoverTrigger asChild>
-                    <Button variant="outline" className="w-full justify-start text-left font-normal">
+                    <Button
+                      id="staff-date-of-birth"
+                      variant="outline"
+                      className="w-full justify-start text-left font-normal"
+                    >
                       <CalendarDays className="mr-2 size-4" />
                       {dob ? format(dob, "PPP") : "Select date of birth"}
                     </Button>
@@ -945,7 +967,7 @@ export function AdminStaffPage() {
                 </Popover>
               </FormField>
               <div className="grid grid-cols-2 gap-3">
-                <FormField label="Panchayath" error={undefined}>
+                <FormField id="staff-panchayath" label="Panchayath">
                   <Select
                     value={selectedPanchayath}
                     onValueChange={(val) => {
@@ -953,7 +975,7 @@ export function AdminStaffPage() {
                       setSelectedWard("");
                     }}
                   >
-                    <SelectTrigger>
+                    <SelectTrigger id="staff-panchayath">
                       <SelectValue placeholder="Select" />
                     </SelectTrigger>
                     <SelectContent>
@@ -965,13 +987,13 @@ export function AdminStaffPage() {
                     </SelectContent>
                   </Select>
                 </FormField>
-                <FormField label="Ward" error={undefined}>
+                <FormField id="staff-ward" label="Ward">
                   <Select
                     value={selectedWard}
                     onValueChange={setSelectedWard}
                     disabled={!selectedPanchayath}
                   >
-                    <SelectTrigger>
+                    <SelectTrigger id="staff-ward">
                       <SelectValue placeholder="Select" />
                     </SelectTrigger>
                     <SelectContent>
@@ -984,9 +1006,9 @@ export function AdminStaffPage() {
                   </Select>
                 </FormField>
               </div>
-              <FormField label="Job Category" error={undefined}>
+              <FormField id="staff-job-category" label="Job Category">
                 <Select value={selectedCategory} onValueChange={setSelectedCategory}>
-                  <SelectTrigger>
+                  <SelectTrigger id="staff-job-category">
                     <SelectValue placeholder="Select category" />
                   </SelectTrigger>
                   <SelectContent>
@@ -999,14 +1021,19 @@ export function AdminStaffPage() {
                 </Select>
               </FormField>
               <div className="grid grid-cols-2 gap-3">
-                <FormField label="Password" error={undefined}>
-                  <Input type="password" name="password" required />
+                <FormField id="staff-password" label="Password">
+                  <Input id="staff-password" type="password" name="password" required />
                 </FormField>
-                <FormField label="Confirm Password" error={undefined}>
-                  <Input type="password" name="confirm_password" required />
+                <FormField id="staff-confirm-password" label="Confirm Password">
+                  <Input
+                    id="staff-confirm-password"
+                    type="password"
+                    name="confirm_password"
+                    required
+                  />
                 </FormField>
               </div>
-              <InlineError message={errorMessage} />
+              {errorMessage && <InlineError message={errorMessage} />}
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={busy}>
