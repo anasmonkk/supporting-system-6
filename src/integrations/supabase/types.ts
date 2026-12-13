@@ -347,8 +347,46 @@ export type Database = {
         }
         Relationships: []
       }
+      staff_job_categories: {
+        Row: {
+          category_id: string
+          created_at: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          category_id: string
+          created_at?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          category_id?: string
+          created_at?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "staff_job_categories_category_id_fkey"
+            columns: ["category_id"]
+            isOneToOne: false
+            referencedRelation: "job_categories"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "staff_job_categories_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["user_id"]
+          },
+        ]
+      }
       staff_members: {
         Row: {
+          approval_status: string
           created_at: string
           created_by: string | null
           is_active: boolean
@@ -361,6 +399,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          approval_status?: string
           created_at?: string
           created_by?: string | null
           is_active?: boolean
@@ -372,6 +411,7 @@ export type Database = {
           ward_number?: number | null
         }
         Update: {
+          approval_status?: string
           created_at?: string
           created_by?: string | null
           is_active?: boolean
