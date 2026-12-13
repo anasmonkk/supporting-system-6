@@ -3,7 +3,7 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { Route as AdminRoute } from "./admin";
- 
+
 import {
   Award,
   BarChart3,
@@ -108,11 +108,10 @@ export const Route = createFileRoute("/admin/staff")({
   component: AdminStaffPage,
 });
 
-const { access } = AdminRoute.useRouteContext();
-const canManageStaff = canAccessModule(access.role, access.permissions, "staff:manage");
-
-
 export function AdminStaffPage() {
+  const { access } = AdminRoute.useRouteContext();
+  const canManageStaff = canAccessModule(access.role, access.permissions, "staff:manage");
+
   const queryClient = useQueryClient();
   const { data: locations } = useSuspenseQuery(locationsQueryOptions);
   const { data: categories } = useSuspenseQuery(categoriesQueryOptions);
@@ -158,26 +157,12 @@ export function AdminStaffPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const [canManageStaff, setCanManageStaff] = useState(false);
-
   const createStaff = useServerFn(createStaffAccount);
   const changeStaffStatus = useServerFn(updateStaffStatus);
   const editStaff = useServerFn(updateStaffMember);
   const resetPassword = useServerFn(adminResetStaffPassword);
   const removeStaff = useServerFn(deleteStaffMember);
   const approveStaff = useServerFn(approveStaffMember);
-
-  useEffect(() => {
-    supabase.auth.getUser().then(({ data }) => {
-      if (data.user) {
-        supabase
-          .rpc("has_permission", { _user_id: data.user.id, _permission: "staff:manage" })
-          .then(({ data: hasPerm }) => {
-            setCanManageStaff(!!hasPerm);
-          });
-      }
-    });
-  }, []);
 
   useEffect(() => {
     if (!performanceStaff) {
@@ -222,51 +207,22 @@ export function AdminStaffPage() {
     if (panchayathFilter !== "all" && member.panchayath_id !== panchayathFilter) return false;
     if (wardFilter !== "all" && member.ward_id !== wardFilter) return false;
     if (categoryFilter !== "all" && member.job_category_id !== categoryFilter) return false;
-
-    if (statusFilter === "pending") {
-      if (member.approval_status !== "pending") return false;
-    } else if (statusFilter === "active") {
-      if (member.approval_status === "pending" || !member.is_active) return false;
-    } else if (statusFilter === "inactive") {
-      if (member.approval_status === "pending" || member.is_active) return false;
-    }
-
+    if (statusFilter === "active" && !member.is_active) return false;
+    if (statusFilter === "inactive" && member.is_active) return false;
+    if (statusFilter === "pending" && member.approval_status !== "pending") return false;
     if (!search.trim()) return true;
-    const term = search.toLowerCase();
-    const categoriesMatch = member.selected_categories?.some((c) =>
-      c.name.toLowerCase().includes(term)
-    );
-
+    const q = search.toLowerCase();
     return (
-      member.full_name.toLowerCase().includes(term) ||
-      member.mobile_number.includes(term) ||
-      panchayathName(member.panchayath_id).toLowerCase().includes(term) ||
-      categoryName(member.job_category_id).toLowerCase().includes(term) ||
-      !!categoriesMatch
+      member.full_name.toLowerCase().includes(q) ||
+      member.mobile_number.includes(q) ||
+      panchayathName(member.panchayath_id).toLowerCase().includes(q) ||
+      categoryName(member.job_category_id).toLowerCase().includes(q)
     );
   });
 
-  async function handleApprove(member: StaffDirectoryMember) {
-    setApprovingUserId(member.user_id);
-    try {
-      await approveStaff({ data: { user_id: member.user_id } });
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: staffDirectoryQueryOptions.queryKey }),
-        queryClient.invalidateQueries({ queryKey: dashboardMetricsQueryOptions.queryKey }),
-      ]);
-    } catch (err: any) {
-      alert(err.message || "Could not approve staff member.");
-    } finally {
-      setApprovingUserId(null);
-    }
-  }
-
-  async function toggleStatus(member: (typeof staff)[number]) {
+  async function toggleStatus(member: StaffDirectoryMember) {
     await changeStaffStatus({
-      data: {
-        user_id: member.user_id,
-        is_active: !member.is_active,
-      },
+      data: { user_id: member.user_id, is_active: !member.is_active },
     });
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: staffDirectoryQueryOptions.queryKey }),
@@ -274,10 +230,28 @@ export function AdminStaffPage() {
     ]);
   }
 
-  async function handleCreate(e: FormEvent<HTMLFormElement>) {
+  async function handleApprove(member: StaffDirectoryMember) {
+    setApprovingUserId(member.user_id);
+    try {
+      await approveStaff({
+        data: { user_id: member.user_id },
+      });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: staffDirectoryQueryOptions.queryKey }),
+        queryClient.invalidateQueries({ queryKey: dashboardMetricsQueryOptions.queryKey }),
+      ]);
+    } catch (err: any) {
+      alert(err.message || "Failed to approve staff member.");
+    } finally {
+      setApprovingUserId(null);
+    }
+  }
+
+  async function handleCreateStaff(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setErrorMessage(null);
-    const formData = new FormData(e.currentTarget);
+    const form = e.currentTarget;
+    const formData = new FormData(form);
     const result = staffCreateSchema.safeParse({
       full_name: String(formData.get("full_name") ?? ""),
       mobile_number: String(formData.get("mobile_number") ?? ""),
@@ -300,8 +274,13 @@ export function AdminStaffPage() {
         queryClient.invalidateQueries({ queryKey: dashboardMetricsQueryOptions.queryKey }),
       ]);
       setOpen(false);
+      form.reset();
+      setDob(undefined);
+      setSelectedPanchayath("");
+      setSelectedWard("");
+      setSelectedCategory("");
     } catch (err: any) {
-      setErrorMessage(err.message || "Could not create staff account.");
+      setErrorMessage(err.message || "Could not register staff member.");
     } finally {
       setBusy(false);
     }
@@ -425,24 +404,26 @@ export function AdminStaffPage() {
                 setOpen(true);
               }}
             >
-              <Plus className="mr-1.5 size-4" /> Add staff
+              <Plus className="mr-2 size-4" />
+              Add Staff Member
             </Button>
           )
         }
       />
 
-      <div className="space-y-4">
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          <div className="relative sm:col-span-2 lg:col-span-2">
-            <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+      <Card className="p-4 space-y-4">
+        <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
+          <div className="relative md:col-span-1">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
             <Input
-              placeholder="Search by name, phone, panchayath…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search by name, mobile…"
               className="pl-9"
             />
           </div>
-          <Select value={panchayathFilter} onValueChange={setPanchayathFilter}>
+
+          <Select value={panchayathFilter} onValueChange={(val) => { setPanchayathFilter(val); setWardFilter("all"); }}>
             <SelectTrigger>
               <SelectValue placeholder="All Panchayaths" />
             </SelectTrigger>
@@ -455,11 +436,8 @@ export function AdminStaffPage() {
               ))}
             </SelectContent>
           </Select>
-          <Select
-            value={wardFilter}
-            onValueChange={setWardFilter}
-            disabled={panchayathFilter === "all"}
-          >
+
+          <Select value={wardFilter} onValueChange={setWardFilter} disabled={panchayathFilter === "all"}>
             <SelectTrigger>
               <SelectValue placeholder="All Wards" />
             </SelectTrigger>
@@ -472,245 +450,310 @@ export function AdminStaffPage() {
               ))}
             </SelectContent>
           </Select>
+
+          <Select value={categoryFilter} onValueChange={setCategoryFilter}>
+            <SelectTrigger>
+              <SelectValue placeholder="All Categories" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Categories</SelectItem>
+              {categories.map((c) => (
+                <SelectItem key={c.id} value={c.id}>
+                  {c.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
           <Select value={statusFilter} onValueChange={setStatusFilter}>
             <SelectTrigger>
               <SelectValue placeholder="All Status" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All Status</SelectItem>
-              <SelectItem value="pending">Pending Approval</SelectItem>
               <SelectItem value="active">Active</SelectItem>
               <SelectItem value="inactive">Inactive</SelectItem>
+              <SelectItem value="pending">Pending Approval</SelectItem>
             </SelectContent>
           </Select>
         </div>
+      </Card>
 
-        {filteredStaff.length === 0 ? (
-          <EmptyState
-            title="No staff members found"
-            description="Adjust your search filters or register a new staff member to populate this view."
-          />
-        ) : (
-          <div className="overflow-hidden rounded-md border bg-card">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Staff member</TableHead>
-                  <TableHead>Location</TableHead>
-                  <TableHead>Job category</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="w-52 text-right">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredStaff.map((member) => (
-                  <TableRow key={member.user_id}>
-                    <TableCell>
-                      <div className="font-medium">{member.full_name}</div>
+      <Card>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Staff Member</TableHead>
+              <TableHead>Mobile</TableHead>
+              <TableHead>Location</TableHead>
+              <TableHead>Job Category</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead className="text-right">Actions</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {filteredStaff.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={6}>
+                  <EmptyState
+                    title="No staff members found"
+                    description="No staff match the current filter criteria."
+                  />
+                </TableCell>
+              </TableRow>
+            ) : (
+              filteredStaff.map((member) => (
+                <TableRow key={member.user_id}>
+                  <TableCell>
+                    <div className="font-medium">{member.full_name}</div>
+                    {member.date_of_birth && (
                       <div className="text-xs text-muted-foreground">
-                        +91 {member.mobile_number}
+                        DOB: {format(new Date(member.date_of_birth), "dd MMM yyyy")}
                       </div>
-                    </TableCell>
-                    <TableCell>
-                      {panchayathName(member.panchayath_id)}
-                      <div className="text-xs text-muted-foreground">
-                        Ward {wardName(member.ward_id)}
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex flex-wrap gap-1 max-w-xs">
-                        {member.selected_categories && member.selected_categories.length > 0 ? (
-                          member.selected_categories.map((cat) => (
-                            <Badge key={cat.id} variant="secondary" className="text-xs px-1.5 py-0.5">
-                              {cat.name}
-                            </Badge>
-                          ))
-                        ) : (
-                          <span className="text-sm">{categoryName(member.job_category_id)}</span>
-                        )}
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      {member.approval_status === "pending" ? (
-                        <Badge
-                          variant="outline"
-                          className="border-amber-500 text-amber-700 bg-amber-50 dark:bg-amber-950/40 dark:text-amber-300"
-                        >
-                          Pending Approval
-                        </Badge>
+                    )}
+                  </TableCell>
+                  <TableCell className="font-mono text-sm">
+                    +91 {member.mobile_number}
+                  </TableCell>
+                  <TableCell>
+                    <div>{panchayathName(member.panchayath_id)}</div>
+                    <div className="text-xs text-muted-foreground">
+                      Ward {wardName(member.ward_id)}
+                    </div>
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex flex-wrap gap-1 max-w-xs">
+                      {member.selected_categories && member.selected_categories.length > 0 ? (
+                        member.selected_categories.map((cat) => (
+                          <Badge key={cat.id} variant="secondary" className="text-xs px-1.5 py-0.5">
+                            {cat.name}
+                          </Badge>
+                        ))
                       ) : (
-                        <Badge variant={member.is_active ? "secondary" : "outline"}>
-                          {member.is_active ? "Active" : "Inactive"}
-                        </Badge>
+                        <span className="text-sm">{categoryName(member.job_category_id)}</span>
                       )}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex items-center justify-end gap-1">
-                        {canManageStaff && member.approval_status === "pending" && (
-                          <Button
-                            variant="default"
-                            size="sm"
-                            className="bg-emerald-600 hover:bg-emerald-700 text-white h-8 px-2.5 gap-1 text-xs font-medium"
-                            title="Approve staff registration"
-                            disabled={approvingUserId === member.user_id}
-                            onClick={() => void handleApprove(member)}
-                          >
-                            <CheckCircle2 className="size-3.5" />
-                            {approvingUserId === member.user_id ? "Approving..." : "Approve"}
-                          </Button>
-                        )}
+                    </div>
+                  </TableCell>
+                  <TableCell>
+                    {member.approval_status === "pending" ? (
+                      <Badge
+                        variant="outline"
+                        className="border-amber-500 text-amber-700 bg-amber-50 dark:bg-amber-950/40 dark:text-amber-300"
+                      >
+                        Pending Approval
+                      </Badge>
+                    ) : (
+                      <Badge variant={member.is_active ? "secondary" : "outline"}>
+                        {member.is_active ? "Active" : "Inactive"}
+                      </Badge>
+                    )}
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <div className="flex items-center justify-end gap-1">
+                      {canManageStaff && member.approval_status === "pending" && (
                         <Button
-                          variant="ghost"
-                          size="icon"
-                          title="View staff performance"
-                          aria-label={`View performance for ${member.full_name}`}
-                          onClick={() => setPerformanceStaff(member)}
+                          variant="default"
+                          size="sm"
+                          className="bg-emerald-600 hover:bg-emerald-700 text-white h-8 px-2.5 gap-1 text-xs font-medium"
+                          title="Approve staff registration"
+                          disabled={approvingUserId === member.user_id}
+                          onClick={() => void handleApprove(member)}
                         >
-                          <BarChart3 className="size-4" />
+                          <CheckCircle2 className="size-3.5" />
+                          {approvingUserId === member.user_id ? "Approving..." : "Approve"}
                         </Button>
-                        {canManageStaff && (
-                          <>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              title="Edit staff details"
-                              onClick={() => startEdit(member)}
-                            >
-                              <Pencil className="size-4" />
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              title="Reset password"
-                              onClick={() => {
-                                setResetMember(member);
-                                setResetError(null);
-                                setNewPassword("");
-                                setConfirmPassword("");
-                              }}
-                            >
-                              <KeyRound className="size-4" />
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              title={member.is_active ? "Deactivate" : "Activate"}
-                              onClick={() => void toggleStatus(member)}
-                            >
-                              {member.is_active ? (
-                                <UserRoundX className="size-4" />
-                              ) : (
-                                <UserRoundCheck className="size-4" />
-                              )}
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="text-destructive hover:text-destructive"
-                              title="Delete staff"
-                              onClick={() => {
-                                setDeletingMember(member);
-                                setDeleteError(null);
-                              }}
-                            >
-                              <Trash2 className="size-4" />
-                            </Button>
-                          </>
-                        )}
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        )}
-      </div>
+                      )}
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        title="View staff performance"
+                        aria-label={`View performance for ${member.full_name}`}
+                        onClick={() => setPerformanceStaff(member)}
+                      >
+                        <BarChart3 className="size-4" />
+                      </Button>
+                      {canManageStaff && (
+                        <>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            title="Edit staff details"
+                            onClick={() => startEdit(member)}
+                          >
+                            <Pencil className="size-4" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            title="Reset password"
+                            onClick={() => {
+                              setResetMember(member);
+                              setResetError(null);
+                              setNewPassword("");
+                              setConfirmPassword("");
+                            }}
+                          >
+                            <KeyRound className="size-4" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            title={member.is_active ? "Deactivate" : "Activate"}
+                            onClick={() => void toggleStatus(member)}
+                          >
+                            {member.is_active ? (
+                              <UserRoundX className="size-4" />
+                            ) : (
+                              <UserRoundCheck className="size-4" />
+                            )}
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            title="Delete staff member"
+                            className="text-destructive hover:text-destructive hover:bg-destructive/10"
+                            onClick={() => {
+                              setDeletingMember(member);
+                              setDeleteError(null);
+                            }}
+                          >
+                            <Trash2 className="size-4" />
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))
+            )}
+          </TableBody>
+        </Table>
+      </Card>
 
-      {/* Performance Dialog */}
+      {/* Staff Performance Dialog */}
       <Dialog
         open={!!performanceStaff}
-        onOpenChange={(isOpen) => !isOpen && setPerformanceStaff(null)}
+        onOpenChange={(isOpen) => {
+          if (!isOpen) {
+            setPerformanceStaff(null);
+            setPerformanceJobs([]);
+          }
+        }}
       >
-        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-3xl">
+        <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Staff Performance</DialogTitle>
             <DialogDescription>
-              Assignment history and approved rewards for {performanceStaff?.full_name}.
+              Job history and completion metrics for {performanceStaff?.full_name}.
             </DialogDescription>
           </DialogHeader>
+
           {performanceStaff && (
-            <div className="space-y-6">
-              <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-                <span>+91 {performanceStaff.mobile_number}</span>
-                <Badge variant={performanceStaff.is_active ? "secondary" : "outline"}>
-                  {performanceStaff.is_active ? "Active staff" : "Inactive staff"}
-                </Badge>
+            <div className="space-y-6 py-2">
+              <div className="rounded-lg border bg-muted/40 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="font-semibold">{performanceStaff.full_name}</p>
+                    <p className="text-sm text-muted-foreground">
+                      +91 {performanceStaff.mobile_number} &bull; {panchayathName(performanceStaff.panchayath_id)}, Ward {wardName(performanceStaff.ward_id)}
+                    </p>
+                  </div>
+                  <Badge variant={performanceStaff.is_active ? "secondary" : "outline"}>
+                    {performanceStaff.is_active ? "Active" : "Inactive"}
+                  </Badge>
+                </div>
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                <Card className="p-4">
-                  <p className="text-sm text-muted-foreground">Jobs claimed</p>
-                  <p className="mt-2 text-2xl font-semibold">
-                    {performanceStaff.performance.totalClaimed}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <Card className="p-3">
+                  <div className="flex items-center gap-2 text-muted-foreground text-xs font-medium">
+                    <Clock3 className="size-4 text-primary" />
+                    Total Assigned
+                  </div>
+                  <p className="text-2xl font-bold mt-1">{performanceJobs.length}</p>
+                </Card>
+
+                <Card className="p-3">
+                  <div className="flex items-center gap-2 text-muted-foreground text-xs font-medium">
+                    <CheckCircle2 className="size-4 text-emerald-600" />
+                    Completed
+                  </div>
+                  <p className="text-2xl font-bold mt-1">
+                    {performanceJobs.filter((j) => j.work_status === "completed").length}
                   </p>
                 </Card>
-                <Card className="p-4">
-                  <p className="text-sm text-muted-foreground">Completion rate</p>
-                  <p className="mt-2 text-2xl font-semibold">
-                    {performanceStaff.performance.completionRate}%
-                  </p>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {performanceStaff.performance.completedCount} completed
+
+                <Card className="p-3">
+                  <div className="flex items-center gap-2 text-muted-foreground text-xs font-medium">
+                    <Award className="size-4 text-amber-600" />
+                    Completion Rate
+                  </div>
+                  <p className="text-2xl font-bold mt-1">
+                    {performanceJobs.length > 0
+                      ? `${Math.round(
+                          (performanceJobs.filter((j) => j.work_status === "completed").length /
+                            performanceJobs.length) *
+                            100
+                        )}%`
+                      : "0%"}
                   </p>
                 </Card>
-                <Card className="p-4">
-                  <p className="text-sm text-muted-foreground">Total payout</p>
-                  <p className="mt-2 text-2xl font-semibold flex items-center">
-                    <IndianRupee className="mr-0.5 size-5" />
-                    {performanceStaff.performance.totalCashEarned.toLocaleString("en-IN")}
-                  </p>
-                  <p className="mt-1 text-xs text-muted-foreground flex items-center">
-                    <Award className="mr-1 size-3 text-amber-500" />
-                    {performanceStaff.performance.totalPointsEarned} points earned
+
+                <Card className="p-3">
+                  <div className="flex items-center gap-2 text-muted-foreground text-xs font-medium">
+                    <Clock3 className="size-4 text-blue-600" />
+                    In Progress
+                  </div>
+                  <p className="text-2xl font-bold mt-1">
+                    {performanceJobs.filter((j) => j.work_status === "in_progress").length}
                   </p>
                 </Card>
               </div>
 
               <div className="space-y-3">
-                <h4 className="text-sm font-semibold">Job assignments</h4>
+                <h4 className="font-semibold text-sm">Job Assignment History</h4>
                 {loadingPerformanceJobs ? (
-                  <p className="text-sm text-muted-foreground">Loading assignments…</p>
+                  <div className="text-sm text-muted-foreground py-8 text-center">
+                    Loading job history…
+                  </div>
                 ) : performanceJobs.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">No jobs claimed yet.</p>
+                  <div className="text-sm text-muted-foreground py-8 text-center rounded-lg border border-dashed">
+                    No jobs claimed or assigned yet.
+                  </div>
                 ) : (
-                  <div className="rounded-md border">
+                  <div className="rounded-md border overflow-hidden">
                     <Table>
                       <TableHeader>
                         <TableRow>
-                          <TableHead>Job</TableHead>
+                          <TableHead>Job Title</TableHead>
                           <TableHead>Type</TableHead>
                           <TableHead>Status</TableHead>
-                          <TableHead>Applied</TableHead>
+                          <TableHead className="text-right">Applied Date</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
                         {performanceJobs.map((job) => (
                           <TableRow key={job.job_id}>
                             <TableCell className="font-medium">{job.title}</TableCell>
-                            <TableCell className="capitalize">
+                            <TableCell className="capitalize text-xs text-muted-foreground">
                               {job.work_type.replace("_", " ")}
                             </TableCell>
                             <TableCell>
                               <Badge
-                                variant={job.work_status === "completed" ? "secondary" : "outline"}
-                                className="capitalize"
+                                variant={
+                                  job.work_status === "completed"
+                                    ? "secondary"
+                                    : job.work_status === "in_progress"
+                                      ? "default"
+                                      : "outline"
+                                }
+                                className="capitalize text-xs"
                               >
-                                {job.work_status}
+                                {job.work_status.replace("_", " ")}
                               </Badge>
                             </TableCell>
-                            <TableCell className="text-xs text-muted-foreground">
-                              {format(new Date(job.applied_at), "dd MMM yyyy")}
+                            <TableCell className="text-right text-xs text-muted-foreground">
+                              {job.applied_at ? format(new Date(job.applied_at), "dd MMM yyyy") : "—"}
                             </TableCell>
                           </TableRow>
                         ))}
@@ -905,20 +948,34 @@ export function AdminStaffPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Delete Confirmation Alert */}
-      <AlertDialog open={!!deletingMember} onOpenChange={(open) => !open && setDeletingMember(null)}>
+      {/* Delete Confirmation Alert Dialog */}
+      <AlertDialog
+        open={!!deletingMember}
+        onOpenChange={(open) => {
+          if (!open) {
+            setDeletingMember(null);
+            setDeleteError(null);
+          }
+        }}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete Staff Member</AlertDialogTitle>
             <AlertDialogDescription>
-              Are you sure you want to delete {deletingMember?.full_name}? This action cannot be undone. Staff members with completed job records cannot be deleted.
+              Are you sure you want to permanently delete{" "}
+              <span className="font-semibold text-foreground">{deletingMember?.full_name}</span> (+91{" "}
+              {deletingMember?.mobile_number})? This action cannot be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
-          {deleteError && <InlineError message={deleteError} />}
+          {deleteError && (
+            <div className="px-1">
+              <InlineError message={deleteError} />
+            </div>
+          )}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={deleteBusy}>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              className="bg-destructive hover:bg-destructive/90 text-destructive-foreground"
               disabled={deleteBusy}
               onClick={(e) => {
                 e.preventDefault();
@@ -931,22 +988,35 @@ export function AdminStaffPage() {
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* Create Staff Modal */}
+      {/* Add Staff Dialog */}
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-md">
-          <form onSubmit={handleCreate}>
+          <form onSubmit={handleCreateStaff}>
             <DialogHeader>
               <DialogTitle>Add Staff Member</DialogTitle>
               <DialogDescription>
-                Register a verified field staff member with ward assignments.
+                Register local workforce for assigned panchayaths and categories.
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-4 py-4">
               <FormField id="staff-full-name" label="Full Name">
-                <Input id="staff-full-name" name="full_name" placeholder="Staff member name" required />
+                <Input id="staff-full-name" name="full_name" placeholder="Staff member full name" required />
               </FormField>
               <FormField id="staff-mobile-number" label="Mobile Number">
-                <Input id="staff-mobile-number" name="mobile_number" placeholder="10-digit Indian mobile" required />
+                <div className="flex">
+                  <span className="inline-flex items-center rounded-l-md border border-r-0 border-input bg-muted px-3 text-sm text-muted-foreground">
+                    +91
+                  </span>
+                  <Input
+                    id="staff-mobile-number"
+                    name="mobile_number"
+                    type="tel"
+                    maxLength={10}
+                    placeholder="9876543210"
+                    className="rounded-l-none"
+                    required
+                  />
+                </div>
               </FormField>
               <FormField id="staff-date-of-birth" label="Date of Birth">
                 <Popover>
@@ -1012,10 +1082,10 @@ export function AdminStaffPage() {
                   </Select>
                 </FormField>
               </div>
-              <FormField id="staff-job-category" label="Job Category">
+              <FormField id="staff-primary-category" label="Primary Category">
                 <Select value={selectedCategory} onValueChange={setSelectedCategory}>
-                  <SelectTrigger id="staff-job-category">
-                    <SelectValue placeholder="Select category" />
+                  <SelectTrigger id="staff-primary-category">
+                    <SelectValue placeholder="Select primary category" />
                   </SelectTrigger>
                   <SelectContent>
                     {categories.map((c) => (
