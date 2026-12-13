@@ -950,6 +950,33 @@ const saveProfileMutation = useMutation({
         </DialogContent>
       </Dialog>
 
+<DialogFooter className="flex items-center justify-between sm:justify-between w-full">
+  {isEditingProfile ? (
+    <div className="flex gap-2 ml-auto">
+      <Button variant="outline" size="sm" onClick={() => setIsEditingProfile(false)}>
+        Cancel
+      </Button>
+      <Button
+        size="sm"
+        onClick={() => saveProfileMutation.mutate()}
+        disabled={saveProfileMutation.isPending}
+      >
+        {saveProfileMutation.isPending ? "Saving..." : "Save Changes"}
+      </Button>
+    </div>
+  ) : (
+    <div className="flex items-center justify-between w-full">
+      <Button variant="outline" size="sm" onClick={startEditing}>
+        Edit Profile
+      </Button>
+      <Button variant="ghost" size="sm" onClick={() => setProfileOpen(false)}>
+        Close
+      </Button>
+    </div>
+  )}
+</DialogFooter>
+
+      
       {/* ⬇️ PASTE THE PROFILE DIALOG RIGHT HERE ⬇️ */}
       <Dialog open={profileOpen} onOpenChange={setProfileOpen}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
