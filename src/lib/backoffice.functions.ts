@@ -203,35 +203,53 @@ export const getStaffProfileDetails = createServerFn({ method: "GET" })
 
     const meta = (authData.user.user_metadata || {}) as Record<string, any>;
 
-    // 2. Fetch staff member record with location and primary category
-    const { data: staffMember } = await supabaseAdmin
-      .from("staff_members")
-      .select(`
-        user_id,
-        is_active,
-        ward_number,
-        created_at,
-        panchayaths (
-          id,
-          name,
-          district
-        ),
-        job_categories (
-          id,
-          name
-        )
-      `)
-      .eq("user_id", context.userId)
-      .maybeSingle();
+    // 2. Fetch staff member record with location, primary category, and all assigned categories
+    const [staffMemberRes, profileRes, staffCategoriesRes, allJobCategoriesRes] = await Promise.all([
+      supabaseAdmin
+        .from("staff_members")
+        .select(`
+          user_id,
+          is_active,
+          ward_number,
+          created_at,
+          panchayaths (
+            id,
+            name,
+            district
+          ),
+          job_categories (
+            id,
+            name
+          )
+        `)
+        .eq("user_id", context.userId)
+        .maybeSingle(),
+      supabaseAdmin
+        .from("profiles")
+        .select("full_name, mobile_number, date_of_birth")
+        .eq("user_id", context.userId)
+        .maybeSingle(),
+      supabaseAdmin
+        .from("staff_job_categories")
+        .select("category_id, job_categories ( id, name )")
+        .eq("user_id", context.userId),
+      supabaseAdmin
+        .from("job_categories")
+        .select("id, name"),
+    ]);
 
-    // 3. Fetch profile row
-    const { data: profile } = await supabaseAdmin
-      .from("profiles")
-      .select("full_name, mobile_number, date_of_birth")
-      .eq("user_id", context.userId)
-      .maybeSingle();
+    const staffMember = staffMemberRes.data;
+    const profile = profileRes.data;
+    const staffCategories = staffCategoriesRes.data ?? [];
+    const allJobCategories = allJobCategoriesRes.data ?? [];
 
-    const CATEGORY_NAMES: Record<string, string> = {
+    // Category name lookup map by UUID
+    const categoryNameById = new Map<string, string>(
+      allJobCategories.map((c: { id: string; name: string }) => [c.id, c.name]),
+    );
+
+    // Fallback Malayalam / English names for legacy slug strings
+    const LEGACY_SLUG_NAMES: Record<string, string> = {
       accounts: "അക്കൗണ്ട്സ് / Accounts",
       data_entry: "ഡാറ്റ എൻട്രി / Data Entry",
       tele_calling: "ടെലി കോളിംഗ് / Tele-Calling",
@@ -243,16 +261,40 @@ export const getStaffProfileDetails = createServerFn({ method: "GET" })
       field_work: "ഫീൽഡ് വർക്ക് / Field Work",
     };
 
-    const rawPreferences = Array.isArray(meta["job_preferences"])
-      ? (meta["job_preferences"] as string[])
-      : [];
+    // 1. First preference: load actual category names from staff_job_categories relation
+    let resolvedCategoryNames: string[] = staffCategories
+      .map((sc: any) => sc.job_categories?.name as string | undefined)
+      .filter((name): name is string => Boolean(name));
 
-    const resolvedCategories = rawPreferences.map((slug) => CATEGORY_NAMES[slug] || slug);
+    // 2. Second preference: if staff_job_categories has no records, resolve from metadata array
+    if (resolvedCategoryNames.length === 0) {
+      const rawPreferences = Array.isArray(meta["job_preferences"])
+        ? (meta["job_preferences"] as string[])
+        : [];
+
+      resolvedCategoryNames = rawPreferences
+        .map((item) => {
+          // If item is a UUID matching job_categories table
+          if (categoryNameById.has(item)) return categoryNameById.get(item)!;
+          // If item is a legacy slug
+          if (LEGACY_SLUG_NAMES[item]) return LEGACY_SLUG_NAMES[item];
+          return item;
+        })
+        .filter(Boolean);
+    }
+
+    // 3. Third preference: if still empty, fall back to the primary category name
+    const categoryData = staffMember?.job_categories as { id: string; name: string } | undefined;
+    if (resolvedCategoryNames.length === 0 && categoryData?.name) {
+      resolvedCategoryNames = [categoryData.name];
+    }
+
+    // Deduplicate category names
+    const uniqueCategoryNames = Array.from(new Set(resolvedCategoryNames));
 
     const panchayathData = staffMember?.panchayaths as
       | { id: string; name: string; district: string }
       | undefined;
-    const categoryData = staffMember?.job_categories as { id: string; name: string } | undefined;
 
     return {
       full_name: profile?.full_name || meta["full_name"] || "",
@@ -266,7 +308,7 @@ export const getStaffProfileDetails = createServerFn({ method: "GET" })
       district: meta["district"] || panchayathData?.district || "",
       panchayath_name: panchayathData?.name || "",
       ward_number: staffMember?.ward_number ? String(staffMember.ward_number) : "",
-      selected_categories: resolvedCategories,
+      selected_categories: uniqueCategoryNames,
       primary_category: categoryData?.name || "",
       work_mode: meta["work_mode"] || "",
       available_device: meta["available_device"] || "",
@@ -278,6 +320,7 @@ export const getStaffProfileDetails = createServerFn({ method: "GET" })
       created_at: staffMember?.created_at || authData.user.created_at,
     };
   });
+
 
 export const updateStaffOwnProfile = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
