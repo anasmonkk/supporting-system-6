@@ -453,7 +453,7 @@ function StaffDashboardPage() {
 
   return (
     <div className="min-h-screen bg-background">
-      <header className="border-b bg-card">
+          <header className="border-b bg-card">
         <div className="mx-auto flex h-16 max-w-5xl items-center justify-between px-4">
           <div>
             <div className="flex items-center gap-2">
@@ -465,30 +465,15 @@ function StaffDashboardPage() {
             <p className="text-xs text-muted-foreground">View matching jobs and manage your assignments</p>
           </div>
 
-        <div className="flex items-center gap-2">
-  <Button
-    variant="outline"
-    size="sm"
-    onClick={() => setProfileOpen(true)}
-  >
-    <User className="mr-1.5 h-3.5 w-3.5" />
-    My Profile
-  </Button>
-  <Button
-    variant="outline"
-    size="sm"
-    onClick={() => refetch()}
-    disabled={isLoading || isRefetching}
-  >
-    <RotateCw className={`mr-1.5 h-3.5 w-3.5 ${isRefetching ? "animate-spin" : ""}`} />
-    Refresh
-  </Button>
-  <Button variant="ghost" size="sm" onClick={handleSignOut} className="text-muted-foreground">
-    <LogOut className="mr-1.5 h-3.5 w-3.5" />
-    Sign Out
-  </Button>
-</div>
-
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setProfileOpen(true)}
+            >
+              <User className="mr-1.5 h-3.5 w-3.5" />
+              My Profile
+            </Button>
             <Button
               variant="outline"
               size="sm"
@@ -505,6 +490,7 @@ function StaffDashboardPage() {
           </div>
         </div>
       </header>
+
 
       <main className="mx-auto max-w-5xl px-4 py-6">
         {/* Clickable Wallets Grid */}
