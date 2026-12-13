@@ -203,6 +203,63 @@ export const getStaffProfileDetails = createServerFn({ method: "GET" })
 
     const meta = (authData.user.user_metadata || {}) as Record<string, any>;
 
+    export const updateStaffOwnProfile = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: {
+    full_address: string;
+    whatsapp_number: string;
+    marital_status: string;
+    education: string;
+    work_mode: string;
+    available_device: string;
+    internet_facility: string;
+    daily_availability: string;
+    previous_experience: string;
+    payment_preference: string;
+    job_preferences: string[];
+  }) => input)
+  .handler(async ({ data, context }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
+    // Fetch existing user metadata
+    const { data: authData, error: authError } = await supabaseAdmin.auth.admin.getUserById(
+      context.userId
+    );
+    if (authError || !authData.user) {
+      throw new Error("Could not find user account.");
+    }
+
+    const currentMeta = authData.user.user_metadata || {};
+
+    // Update metadata with the edited fields
+    const { error: updateError } = await supabaseAdmin.auth.admin.updateUserById(
+      context.userId,
+      {
+        user_metadata: {
+          ...currentMeta,
+          full_address: data.full_address,
+          whatsapp_number: data.whatsapp_number,
+          marital_status: data.marital_status,
+          education: data.education,
+          work_mode: data.work_mode,
+          available_device: data.available_device,
+          internet_facility: data.internet_facility,
+          daily_availability: data.daily_availability,
+          previous_experience: data.previous_experience,
+          payment_preference: data.payment_preference,
+          job_preferences: data.job_preferences,
+        },
+      }
+    );
+
+    if (updateError) {
+      throw new Error("Failed to update profile. Please try again.");
+    }
+
+    return { ok: true };
+  });
+
+
     // 2. Fetch staff member record with joined location and primary category
     const { data: staffMember } = await supabaseAdmin
       .from("staff_members")
