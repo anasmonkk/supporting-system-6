@@ -432,13 +432,14 @@ export const registerStaffProfile = createServerFn({ method: "POST" })
 
     const userId = created.user.id;
 
-    // 4. Update Profile
+       // 4. Update Profile (mark inactive until admin approves)
     await supabaseAdmin
       .from("profiles")
       .update({
         full_name: data.full_name,
         mobile_number: data.mobile_number,
         date_of_birth: data.date_of_birth,
+        is_active: false,
       })
       .eq("user_id", userId);
 
@@ -447,18 +448,52 @@ export const registerStaffProfile = createServerFn({ method: "POST" })
       .from("user_roles")
       .insert({ user_id: userId, role: "staff" });
 
-    // 6. Create staff membership record
+    // 6. Create staff membership record as pending approval
     await supabaseAdmin.from("staff_members").insert({
       user_id: userId,
       panchayath_id: data.panchayath_id,
       ward_id: assignedWard.id,
       ward_number: data.ward_number,
       job_category_id: primaryCategory.id,
-      is_active: true,
+      is_active: false,
+      approval_status: "pending",
     });
 
+    // 7. Insert all selected job category preferences
+    const { data: allJobCategories } = await supabaseAdmin
+      .from("job_categories")
+      .select("id, name");
+
+    const categoryRowsToInsert: Array<{ user_id: string; category_id: string }> = [];
+    const SLUG_PATTERNS: Record<string, RegExp> = {
+      accounts: /accounts/i,
+      data_entry: /data entry/i,
+      tele_calling: /tele-caller|tele caller|tele-calling/i,
+      product_promo: /product promotion/i,
+      customer_support: /customer support/i,
+      complaints: /complaint/i,
+      online_office: /online office/i,
+      social_media: /social media/i,
+      field_work: /field work/i,
+    };
+
+    for (const pref of data.job_preferences) {
+      const match = (allJobCategories ?? []).find(
+        (c) =>
+          c.id === pref ||
+          (SLUG_PATTERNS[pref] && SLUG_PATTERNS[pref].test(c.name)) ||
+          c.name.toLowerCase() === pref.toLowerCase()
+      );
+      if (match && !categoryRowsToInsert.some((r) => r.category_id === match.id)) {
+        categoryRowsToInsert.push({ user_id: userId, category_id: match.id });
+      }
+    }
+
+    if (categoryRowsToInsert.length > 0) {
+      await supabaseAdmin.from("staff_job_categories").insert(categoryRowsToInsert);
+    }
+
     return { ok: true, mobile_number: data.mobile_number };
-  });
 
 
 // 2. Admin Reset Password
