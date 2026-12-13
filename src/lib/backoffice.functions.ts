@@ -115,6 +115,79 @@ export const listPublicJobCategories = createServerFn({ method: "GET" }).handler
   }));
 });
 
+// 1. Edit Staff Member (used by /admin/staff)
+export const updateStaffMember = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => staffEditSchema.parse(input))
+  .handler(async ({ data, context }) => {
+    await assertStaffManager(context.supabase, context.userId);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
+    const [{ data: panchayath }, { data: ward }, { data: category }] = await Promise.all([
+      context.supabase
+        .from("panchayaths")
+        .select("id")
+        .eq("id", data.panchayath_id)
+        .eq("is_active", true)
+        .maybeSingle(),
+      context.supabase
+        .from("wards")
+        .select("id, panchayath_id")
+        .eq("id", data.ward_id)
+        .eq("is_active", true)
+        .maybeSingle(),
+      context.supabase
+        .from("job_categories")
+        .select("id")
+        .eq("id", data.job_category_id)
+        .eq("is_active", true)
+        .maybeSingle(),
+    ]);
+
+    if (!panchayath || !ward || ward.panchayath_id !== panchayath.id || !category) {
+      throw new Error("Choose an active panchayath, its ward, and an active job category.");
+    }
+
+    const { error: profileError } = await supabaseAdmin
+      .from("profiles")
+      .update({
+        full_name: data.full_name,
+        date_of_birth: data.date_of_birth,
+      })
+      .eq("user_id", data.user_id);
+    if (profileError) throw new Error("Could not update staff profile.");
+
+    const { error: staffError } = await supabaseAdmin
+      .from("staff_members")
+      .update({
+        panchayath_id: data.panchayath_id,
+        ward_id: data.ward_id,
+        job_category_id: data.job_category_id,
+      })
+      .eq("user_id", data.user_id);
+    if (staffError) throw new Error("Could not update staff assignment.");
+
+    return { ok: true };
+  });
+
+// 2. Public Panchayaths List (used by /staff/login registration tab)
+export const listPublicPanchayaths = createServerFn({ method: "GET" })
+  .handler(async () => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data, error } = await supabaseAdmin
+      .from("panchayaths")
+      .select("id, name, district")
+      .eq("is_active", true)
+      .order("name", { ascending: true });
+
+    if (error) {
+      throw new Error("Failed to load panchayaths.");
+    }
+
+    return data ?? [];
+  });
+
+
 export const getStaffProfileDetails = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
