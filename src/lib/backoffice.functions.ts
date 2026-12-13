@@ -235,12 +235,12 @@ export const registerStaffProfile = createServerFn({ method: "POST" })
       throw new Error("System configuration issue: No active job category found.");
     }
 
-    // 3. Create Auth user
+       // 3. Create Auth user
     const { data: created, error: authError } = await supabaseAdmin.auth.admin.createUser({
       phone: `+91${data.mobile_number}`,
       password: data.password,
       phone_confirm: true,
-      ...(data.email ? { email: data.email } : {}),
+      ...(data.email ? { email: data.email, email_confirm: true } : {}),
       user_metadata: {
         full_name: data.full_name,
         marital_status: data.marital_status,
