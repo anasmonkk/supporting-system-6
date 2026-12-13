@@ -1,9 +1,7 @@
 import { useState, useEffect, type FormEvent } from "react";
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { createFileRoute, getRouteApi, redirect } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
-import { Route as AdminRoute } from "./admin";
-
 import {
   Award,
   BarChart3,
@@ -109,7 +107,7 @@ export const Route = createFileRoute("/admin/staff")({
 });
 
 export function AdminStaffPage() {
-  const { access } = AdminRoute.useRouteContext();
+  const { access } = getRouteApi("/admin").useRouteContext();
   const canManageStaff = canAccessModule(access.role, access.permissions, "staff:manage");
 
   const queryClient = useQueryClient();
@@ -206,7 +204,13 @@ export function AdminStaffPage() {
   const filteredStaff = staff.filter((member) => {
     if (panchayathFilter !== "all" && member.panchayath_id !== panchayathFilter) return false;
     if (wardFilter !== "all" && member.ward_id !== wardFilter) return false;
-    if (categoryFilter !== "all" && member.job_category_id !== categoryFilter) return false;
+    if (
+      categoryFilter !== "all" &&
+      member.job_category_id !== categoryFilter &&
+      !member.selected_categories?.some((category) => category.id === categoryFilter)
+    ) {
+      return false;
+    }
     if (statusFilter === "active" && !member.is_active) return false;
     if (statusFilter === "inactive" && member.is_active) return false;
     if (statusFilter === "pending" && member.approval_status !== "pending") return false;
@@ -216,7 +220,8 @@ export function AdminStaffPage() {
       member.full_name.toLowerCase().includes(q) ||
       member.mobile_number.includes(q) ||
       panchayathName(member.panchayath_id).toLowerCase().includes(q) ||
-      categoryName(member.job_category_id).toLowerCase().includes(q)
+      categoryName(member.job_category_id).toLowerCase().includes(q) ||
+      member.selected_categories?.some((category) => category.name.toLowerCase().includes(q))
     );
   });
 

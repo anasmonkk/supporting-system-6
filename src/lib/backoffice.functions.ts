@@ -5,6 +5,7 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { Database } from "@/integrations/supabase/types";
 import { normalizeStaffPerformance, type StaffPerformanceSummary } from "./staff-performance";
+import { resolveStaffJobPreferences } from "./staff-category-utils";
 import {
   adminCreateSchema,
   adminUpdateSchema,
@@ -385,17 +386,26 @@ export const registerStaffProfile = createServerFn({ method: "POST" })
       assignedWard = fallbackWard;
     }
 
-    // Default primary job category
-    const { data: primaryCategory } = await supabaseAdmin
+    // Validate and resolve every selected category before creating the account.
+    const { data: activeCategories, error: categoriesError } = await supabaseAdmin
       .from("job_categories")
-      .select("id")
+      .select("id, name")
       .eq("is_active", true)
-      .limit(1)
-      .single();
+      .order("name");
 
-    if (!primaryCategory) {
-      throw new Error("System configuration issue: No active job category found.");
+    if (categoriesError || !activeCategories?.length) {
+      throw new Error("No active job categories are available. Please contact an administrator.");
     }
+
+    const { selected: selectedCategories, unmatched } = resolveStaffJobPreferences(
+      data.job_preferences,
+      activeCategories,
+    );
+    if (unmatched.length > 0) {
+      throw new Error("One or more selected job categories are unavailable. Please refresh and try again.");
+    }
+    const [primaryCategory] = selectedCategories;
+    if (!primaryCategory) throw new Error("Select at least one valid job category.");
 
     // 3. Create Auth user
     const { data: created, error: authError } = await supabaseAdmin.auth.admin.createUser({
@@ -426,63 +436,42 @@ export const registerStaffProfile = createServerFn({ method: "POST" })
 
     const userId = created.user.id;
 
-    // 4. Update Profile (mark inactive until admin approves)
-    await supabaseAdmin
-      .from("profiles")
-      .update({
-        full_name: data.full_name,
-        mobile_number: data.mobile_number,
-        date_of_birth: data.date_of_birth,
+    try {
+      // Keep accounts inactive until an administrator approves them.
+      const { error: profileError } = await supabaseAdmin
+        .from("profiles")
+        .update({
+          full_name: data.full_name,
+          mobile_number: data.mobile_number,
+          date_of_birth: data.date_of_birth,
+          is_active: false,
+        })
+        .eq("user_id", userId);
+      if (profileError) throw new Error("Could not save the staff profile.");
+
+      const { error: roleError } = await supabaseAdmin
+        .from("user_roles")
+        .insert({ user_id: userId, role: "staff" });
+      if (roleError) throw new Error("Could not assign the staff account role.");
+
+      const { error: staffError } = await supabaseAdmin.from("staff_members").insert({
+        user_id: userId,
+        panchayath_id: data.panchayath_id,
+        ward_id: assignedWard.id,
+        ward_number: data.ward_number,
+        job_category_id: primaryCategory.id,
         is_active: false,
-      })
-      .eq("user_id", userId);
+        approval_status: "pending",
+      });
+      if (staffError) throw new Error("Could not save the staff registration.");
 
-    // 5. Assign 'staff' role
-    await supabaseAdmin.from("user_roles").insert({ user_id: userId, role: "staff" });
-
-    // 6. Create staff membership record as pending approval
-    await supabaseAdmin.from("staff_members").insert({
-      user_id: userId,
-      panchayath_id: data.panchayath_id,
-      ward_id: assignedWard.id,
-      ward_number: data.ward_number,
-      job_category_id: primaryCategory.id,
-      is_active: false,
-      approval_status: "pending",
-    });
-
-    // 7. Insert all selected job category preferences
-    const { data: allJobCategories } = await supabaseAdmin
-      .from("job_categories")
-      .select("id, name");
-
-    const categoryRowsToInsert: Array<{ user_id: string; category_id: string }> = [];
-    const SLUG_PATTERNS: Record<string, RegExp> = {
-      accounts: /accounts/i,
-      data_entry: /data entry/i,
-      tele_calling: /tele-caller|tele caller|tele-calling/i,
-      product_promo: /product promotion/i,
-      customer_support: /customer support/i,
-      complaints: /complaint/i,
-      online_office: /online office/i,
-      social_media: /social media/i,
-      field_work: /field work/i,
-    };
-
-    for (const pref of data.job_preferences) {
-      const match = (allJobCategories ?? []).find(
-        (c) =>
-          c.id === pref ||
-          (SLUG_PATTERNS[pref] && SLUG_PATTERNS[pref].test(c.name)) ||
-          c.name.toLowerCase() === pref.toLowerCase(),
-      );
-      if (match && !categoryRowsToInsert.some((r) => r.category_id === match.id)) {
-        categoryRowsToInsert.push({ user_id: userId, category_id: match.id });
-      }
-    }
-
-    if (categoryRowsToInsert.length > 0) {
-      await supabaseAdmin.from("staff_job_categories").insert(categoryRowsToInsert);
+      const { error: selectedCategoriesError } = await supabaseAdmin
+        .from("staff_job_categories")
+        .insert(selectedCategories.map((category) => ({ user_id: userId, category_id: category.id })));
+      if (selectedCategoriesError) throw new Error("Could not save the selected job categories.");
+    } catch (error) {
+      await supabaseAdmin.auth.admin.deleteUser(userId);
+      throw error;
     }
 
     return { ok: true, mobile_number: data.mobile_number };
@@ -1082,8 +1071,8 @@ export const listStaffDirectory = createServerFn({ method: "GET" })
     const [
       { data: profiles, error: profileError },
       { data: performanceRows, error: performanceError },
-      { data: staffCategories },
-      { data: allJobCategories },
+      { data: staffCategories, error: staffCategoriesError },
+      { data: allJobCategories, error: categoriesError },
     ] = await Promise.all([
       context.supabase
         .from("profiles")
@@ -1099,6 +1088,9 @@ export const listStaffDirectory = createServerFn({ method: "GET" })
 
     if (profileError) throw new Error("Could not load staff profiles.");
     if (performanceError) throw new Error("Could not load staff performance.");
+    if (staffCategoriesError || categoriesError) {
+      throw new Error("Could not load selected staff job categories.");
+    }
 
     const profileById = new Map((profiles ?? []).map((profile) => [profile.user_id, profile]));
     const performanceByStaffId = new Map(
