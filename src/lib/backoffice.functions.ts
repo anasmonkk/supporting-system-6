@@ -987,6 +987,8 @@ export type StaffDirectoryMember = {
   ward_id: string;
   job_category_id: string;
   is_active: boolean;
+  approval_status?: string;
+  selected_categories?: Array<{ id: string; name: string }>;
   full_name: string;
   mobile_number: string;
   date_of_birth: string | null;
