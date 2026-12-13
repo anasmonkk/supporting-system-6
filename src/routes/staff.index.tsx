@@ -11,8 +11,6 @@ import {
   type WalletTransactionItem,
 } from "@/lib/jobs.functions";
 import type { StaffWorkStatus } from "@/lib/jobs.types";
-import { getStaffProfileDetails } from "@/lib/backoffice.functions";
-
 import { getStaffProfileDetails, updateStaffOwnProfile } from "@/lib/backoffice.functions";
 
 
@@ -124,16 +122,6 @@ function StaffJobCard({
       </CardContent>
 
       <CardFooter className="pt-2">
-<Button
-  variant="outline"
-  size="sm"
-  onClick={() => setProfileOpen(true)}
->
-  <User className="mr-1.5 h-3.5 w-3.5" />
-  My Profile
-</Button>
-
-        
         <Button
           className="w-full"
           size="sm"
@@ -265,26 +253,6 @@ function ClaimedJobCard({
           )}
         </div>
       </CardContent>
-
-                     <CardFooter className="pt-2">
-        <Button
-          className="w-full"
-          size="sm"
-          onClick={() => onClaim(job.id)}
-          disabled={isClaiming || remainingSlots === 0}
-        >
-          {isClaiming ? (
-            <>
-              <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-              Claiming...
-            </>
-          ) : (
-            "Interested (Claim Slot)"
-          )}
-        </Button>
-      </CardFooter>
-
-
 
     </Card>
   );
@@ -950,34 +918,6 @@ const saveProfileMutation = useMutation({
         </DialogContent>
       </Dialog>
 
-<DialogFooter className="flex items-center justify-between sm:justify-between w-full">
-  {isEditingProfile ? (
-    <div className="flex gap-2 ml-auto">
-      <Button variant="outline" size="sm" onClick={() => setIsEditingProfile(false)}>
-        Cancel
-      </Button>
-      <Button
-        size="sm"
-        onClick={() => saveProfileMutation.mutate()}
-        disabled={saveProfileMutation.isPending}
-      >
-        {saveProfileMutation.isPending ? "Saving..." : "Save Changes"}
-      </Button>
-    </div>
-  ) : (
-    <div className="flex items-center justify-between w-full">
-      <Button variant="outline" size="sm" onClick={startEditing}>
-        Edit Profile
-      </Button>
-      <Button variant="ghost" size="sm" onClick={() => setProfileOpen(false)}>
-        Close
-      </Button>
-    </div>
-  )}
-</DialogFooter>
-
-      
-      {/* ⬇️ PASTE THE PROFILE DIALOG RIGHT HERE ⬇️ */}
       <Dialog open={profileOpen} onOpenChange={setProfileOpen}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
           <DialogHeader>
@@ -1066,13 +1006,32 @@ const saveProfileMutation = useMutation({
           )}
 
           <DialogFooter>
-            <Button variant="outline" size="sm" onClick={() => setProfileOpen(false)}>
-              Close
-            </Button>
+            {isEditingProfile ? (
+              <>
+                <Button variant="outline" size="sm" onClick={() => setIsEditingProfile(false)}>
+                  Cancel
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={() => saveProfileMutation.mutate()}
+                  disabled={saveProfileMutation.isPending}
+                >
+                  {saveProfileMutation.isPending ? "Saving..." : "Save Changes"}
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button variant="outline" size="sm" onClick={startEditing}>
+                  Edit Profile
+                </Button>
+                <Button variant="ghost" size="sm" onClick={() => setProfileOpen(false)}>
+                  Close
+                </Button>
+              </>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      {/* ⬆️ END OF PROFILE DIALOG ⬆️ */}
 
     </div>
   );
