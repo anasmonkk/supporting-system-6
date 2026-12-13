@@ -18,6 +18,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AlertCircle, CheckCircle2, Copy, Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import { listPublicJobCategories } from "@/lib/backoffice.functions";
 
 export const Route = createFileRoute("/staff/login")({
   component: StaffLoginPage,
