@@ -263,7 +263,7 @@ function ClaimedJobCard({
         </div>
       </CardContent>
 
-           <CardFooter className="pt-2">
+               <CardFooter className="pt-2">
         <Button
           className="w-full"
           size="sm"
@@ -282,6 +282,7 @@ function ClaimedJobCard({
           )}
         </Button>
       </CardFooter>
+
 
     </Card>
   );
