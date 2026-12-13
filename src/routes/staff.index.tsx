@@ -303,7 +303,54 @@ function StaffDashboardPage() {
     queryFn: () => getStaffProfileDetails(),
     enabled: !checkingAuth && profileOpen,
   });
-  
+
+
+  const [isEditingProfile, setIsEditingProfile] = useState(false);
+const [editFormData, setEditFormData] = useState({
+  full_address: "",
+  whatsapp_number: "",
+  marital_status: "married",
+  education: "Plus Two",
+  work_mode: "both",
+  available_device: "both",
+  internet_facility: "yes",
+  daily_availability: "3-4 Hours",
+  previous_experience: "fresher",
+  payment_preference: "upi",
+  job_preferences: [] as string[],
+});
+
+// Prepopulate form when profile loads or edit opens
+function startEditing() {
+  if (!staffProfile) return;
+  setEditFormData({
+    full_address: staffProfile.full_address || "",
+    whatsapp_number: staffProfile.whatsapp_number || "",
+    marital_status: staffProfile.marital_status || "married",
+    education: staffProfile.education || "Plus Two",
+    work_mode: staffProfile.work_mode || "both",
+    available_device: staffProfile.available_device || "both",
+    internet_facility: staffProfile.internet_facility || "yes",
+    daily_availability: staffProfile.daily_availability || "3-4 Hours",
+    previous_experience: staffProfile.previous_experience || "fresher",
+    payment_preference: staffProfile.payment_preference || "upi",
+    job_preferences: Array.isArray(staffProfile.selected_categories) ? staffProfile.selected_categories : [],
+  });
+  setIsEditingProfile(true);
+}
+
+const saveProfileMutation = useMutation({
+  mutationFn: () => updateStaffOwnProfile({ data: editFormData }),
+  onSuccess: () => {
+    toast.success("Profile updated successfully!");
+    setIsEditingProfile(false);
+    queryClient.invalidateQueries({ queryKey: ["staff-profile-details"] });
+  },
+  onError: (err: any) => {
+    toast.error(err.message || "Failed to update profile.");
+  },
+});
+
 
   // Job detail dialog state (opened from wallet transaction or card)
   const [viewingJob, setViewingJob] = useState<StaffJob | null>(null);
