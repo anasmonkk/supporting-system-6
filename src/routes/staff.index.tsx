@@ -67,7 +67,13 @@ export const Route = createFileRoute("/staff/")({
   }),
 });
 
- 
+ const [profileOpen, setProfileOpen] = useState(false);
+
+const { data: staffProfile, isLoading: loadingProfile } = useQuery({
+  queryKey: ["staff-profile-details"],
+  queryFn: () => getStaffProfileDetails(),
+  enabled: !checkingAuth && profileOpen,
+});
 
 
 function StaffJobCard({
