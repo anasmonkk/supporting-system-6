@@ -366,7 +366,7 @@ export const signInWithMobile = createServerFn({ method: "POST" })
       throw invalidCredentials;
     }
 
-    let loginEmail = authUser.email;
+     let loginEmail = authUser.email;
     if (!loginEmail) {
       loginEmail = mobileLoginAuthEmail(data.mobile_number);
       const { error: emailError } = await supabaseAdmin.auth.admin.updateUserById(profile.user_id, {
@@ -374,6 +374,11 @@ export const signInWithMobile = createServerFn({ method: "POST" })
         email_confirm: true,
       });
       if (emailError) throw invalidCredentials;
+    } else if (!authUser.email_confirmed_at) {
+      // Auto-confirm registered email so Supabase Auth allows password login
+      await supabaseAdmin.auth.admin.updateUserById(profile.user_id, {
+        email_confirm: true,
+      });
     }
 
     const url = process.env["SUPABASE_URL"];
