@@ -7,6 +7,7 @@ import {
   resetStaffPasswordWithDob,
   registerStaffProfile,
   listPublicPanchayaths,
+  listPublicJobCategories,
 } from "@/lib/backoffice.functions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,9 +17,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { AlertCircle, CheckCircle2, Copy, Loader2 } from "lucide-react";
+import { AlertCircle, CheckCircle2, Clock, Copy, Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { listPublicJobCategories } from "@/lib/backoffice.functions";
 
 export const Route = createFileRoute("/staff/login")({
   component: StaffLoginPage,
@@ -30,17 +30,20 @@ export const Route = createFileRoute("/staff/login")({
   }),
 });
 
-
 function StaffLoginPage() {
   const navigate = useNavigate();
   const signInMobile = useServerFn(signInWithMobile);
   const resetPassword = useServerFn(resetStaffPasswordWithDob);
   const registerFn = useServerFn(registerStaffProfile);
   const fetchPanchayaths = useServerFn(listPublicPanchayaths);
+  const fetchCategories = useServerFn(listPublicJobCategories);
 
   const [panchayaths, setPanchayaths] = useState<Array<{ id: string; name: string; district: string }>>([]);
   const [loadingPanchayaths, setLoadingPanchayaths] = useState(false);
   const [panchayathLoadError, setPanchayathLoadError] = useState<string | null>(null);
+
+  const [activeTab, setActiveTab] = useState<"login" | "register">("login");
+  const [categoriesList, setCategoriesList] = useState<{ id: string; label: string }[]>([]);
 
   useEffect(() => {
     let active = true;
@@ -61,20 +64,14 @@ function StaffLoginPage() {
     };
   }, [fetchPanchayaths]);
 
-  const [activeTab, setActiveTab] = useState<"login" | "register">("login");
+  useEffect(() => {
+    fetchCategories()
+      .then((cats) => {
+        if (cats && cats.length > 0) setCategoriesList(cats);
+      })
+      .catch(() => {});
+  }, [fetchCategories]);
 
-const fetchCategories = useServerFn(listPublicJobCategories);
-const [categoriesList, setCategoriesList] = useState<{ id: string; label: string }[]>([]);
-
-useEffect(() => {
-  fetchCategories()
-    .then((cats) => {
-      if (cats && cats.length > 0) setCategoriesList(cats);
-    })
-    .catch(() => {});
-}, []);
-
-  
   // Sign In State
   const [mobile, setMobile] = useState("");
   const [password, setPassword] = useState("");
@@ -120,7 +117,7 @@ useEffect(() => {
     declaration_accepted: false,
   });
 
-  const jobCategoriesList = [
+  const defaultJobCategories = [
     { id: "accounts", label: "അക്കൗണ്ട്സ് / Accounts" },
     { id: "data_entry", label: "ഡാറ്റ എൻട്രി / Data Entry" },
     { id: "tele_calling", label: "ടെലി കോളിംഗ് / Tele-Calling" },
@@ -131,6 +128,8 @@ useEffect(() => {
     { id: "social_media", label: "സോഷ്യൽ മീഡിയ പ്രമോഷൻ / Social Media Promotion" },
     { id: "field_work", label: "ഫീൽഡ് വർക്ക് / Field Work" },
   ];
+
+  const jobCategoriesToDisplay = categoriesList.length > 0 ? categoriesList : defaultJobCategories;
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
@@ -241,13 +240,15 @@ useEffect(() => {
     try {
       await registerFn({ data: form as any });
       setRegSuccess(true);
-      toast.success("Registration successful! You can now sign in.");
+      toast.success(
+        "രജിസ്ട്രേഷൻ വിജയകരമായി സമർപ്പിച്ചു. അഡ്മിൻ പരിശോധനയ്ക്ക് ശേഷം അക്കൗണ്ട് ലഭ്യമാകും. (Registration submitted! Awaiting admin approval)."
+      );
       setTimeout(() => {
         setActiveTab("login");
         setMobile(form.mobile_number);
         setRegSuccess(false);
-      }, 2000);
-        } catch (err: any) {
+      }, 3500);
+    } catch (err: any) {
       let message = err.message || "Failed to register profile. Please try again.";
       try {
         const parsed = JSON.parse(message);
@@ -255,13 +256,12 @@ useEffect(() => {
           message = parsed.map((issue: any) => issue.message).join(", ");
         }
       } catch {
-        // Keep original message if it's not JSON
+        // Keep original message if not JSON
       }
       setRegError(message);
     } finally {
       setRegLoading(false);
     }
-
   }
 
   function handleCopyDetails() {
@@ -275,6 +275,9 @@ Preferences: ${form.job_preferences.join(", ")}`;
     navigator.clipboard.writeText(summary);
     toast.info("Registration details copied to clipboard!");
   }
+
+  const isPendingApprovalError =
+    Boolean(loginError && (loginError.includes("pending admin approval") || loginError.includes("പരിശോധനയിലാണ്")));
 
   return (
     <div className="flex min-h-screen items-center justify-center p-4 bg-muted/40 py-8">
@@ -304,9 +307,19 @@ Preferences: ${form.job_preferences.join(", ")}`;
             <TabsContent value="login" className="space-y-4">
               <form onSubmit={handleLogin} className="space-y-4">
                 {loginError && (
-                  <div className="flex items-center gap-2 rounded-md bg-destructive/10 p-3 text-sm text-destructive">
-                    <AlertCircle className="h-4 w-4 shrink-0" />
-                    <span>{loginError}</span>
+                  <div
+                    className={`flex items-start gap-2 rounded-md p-3 text-sm ${
+                      isPendingApprovalError
+                        ? "bg-amber-500/10 text-amber-800 dark:text-amber-300 border border-amber-500/30"
+                        : "bg-destructive/10 text-destructive"
+                    }`}
+                  >
+                    {isPendingApprovalError ? (
+                      <Clock className="h-4 w-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                    ) : (
+                      <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                    )}
+                    <span className="leading-relaxed">{loginError}</span>
                   </div>
                 )}
 
@@ -384,9 +397,14 @@ Preferences: ${form.job_preferences.join(", ")}`;
                   </div>
                 )}
                 {regSuccess && (
-                  <div className="flex items-center gap-2 p-3 text-sm text-primary bg-primary/10 rounded-md">
-                    <CheckCircle2 className="h-4 w-4 shrink-0" />
-                    <span>Registration completed successfully! Switching to sign-in...</span>
+                  <div className="flex items-start gap-2 p-3 text-sm text-amber-800 bg-amber-50 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800 rounded-md">
+                    <Clock className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5" />
+                    <div className="space-y-1">
+                      <p className="font-semibold">രജിസ്ട്രേഷൻ വിജയകരമായി സമർപ്പിച്ചു (Registration Submitted)</p>
+                      <p className="text-xs leading-relaxed">
+                        നിങ്ങളുടെ അക്കൗണ്ട് അഡ്മിൻ പരിശോധനയിലാണ്. അഡ്മിൻ അംഗീകാരം നൽകിയതിന് ശേഷം മാത്രമേ ലോഗിൻ ചെയ്യാൻ സാധിക്കൂ. (Your profile is pending admin approval. You will be able to sign in once approved by an administrator).
+                      </p>
+                    </div>
                   </div>
                 )}
 
@@ -464,95 +482,93 @@ Preferences: ${form.job_preferences.join(", ")}`;
                 </div>
 
                 {/* Section 02: Address Details */}
-               {/* Section 02: Address Details */}
-<div className="rounded-lg border p-4 space-y-4">
-  <h3 className="font-semibold text-sm text-primary border-b pb-1">
-    02. വിലാസ വിവരങ്ങൾ / Address Details
-  </h3>
-  <div className="space-y-1.5">
-    <Label>പൂർണ്ണ വിലാസം / Full Address *</Label>
-    <Input
-      value={form.full_address}
-      onChange={(e) => setForm({ ...form, full_address: e.target.value })}
-      placeholder="House name, Street, Post Office..."
-      required
-    />
-  </div>
-  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-    {/* District */}
-    <div className="space-y-1.5">
-      <Label>ജില്ല / District *</Label>
-      <Input
-        value={form.district}
-        onChange={(e) => setForm({ ...form, district: e.target.value })}
-        placeholder="District"
-        required
-      />
-    </div>
+                <div className="rounded-lg border p-4 space-y-4">
+                  <h3 className="font-semibold text-sm text-primary border-b pb-1">
+                    02. വിലാസ വിവരങ്ങൾ / Address Details
+                  </h3>
+                  <div className="space-y-1.5">
+                    <Label>പൂർണ്ണ വിലാസം / Full Address *</Label>
+                    <Input
+                      value={form.full_address}
+                      onChange={(e) => setForm({ ...form, full_address: e.target.value })}
+                      placeholder="House name, Street, Post Office..."
+                      required
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    {/* District */}
+                    <div className="space-y-1.5">
+                      <Label>ജില്ല / District *</Label>
+                      <Input
+                        value={form.district}
+                        onChange={(e) => setForm({ ...form, district: e.target.value })}
+                        placeholder="District"
+                        required
+                      />
+                    </div>
 
-    {/* Panchayath Dropdown */}
-    <div className="space-y-1.5">
-      <Label>പഞ്ചായത്ത് / Panchayath *</Label>
-      <Select
-        value={form.panchayath_id}
-        onValueChange={(val) => {
-          const matched = panchayaths.find((p) => p.id === val);
-          setForm({
-            ...form,
-            panchayath_id: val,
-            district: matched?.district || form.district,
-          });
-        }}
-        disabled={loadingPanchayaths || Boolean(panchayathLoadError) || panchayaths.length === 0}
-      >
-        <SelectTrigger>
-          <SelectValue
-            placeholder={
-              loadingPanchayaths
-                ? "Loading Panchayaths..."
-                : panchayathLoadError
-                  ? "Panchayaths unavailable"
-                  : panchayaths.length === 0
-                    ? "No active Panchayaths"
-                    : "Select Panchayath"
-            }
-          />
-        </SelectTrigger>
-        <SelectContent>
-          {panchayaths.map((p) => (
-            <SelectItem key={p.id} value={p.id}>
-              {p.name} ({p.district})
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      {panchayathLoadError && (
-        <p role="alert" className="text-sm text-destructive">
-          {panchayathLoadError}
-        </p>
-      )}
-      {!loadingPanchayaths && !panchayathLoadError && panchayaths.length === 0 && (
-        <p role="status" className="text-sm text-muted-foreground">
-          No active Panchayaths are available yet. Please contact an administrator.
-        </p>
-      )}
-    </div>
+                    {/* Panchayath Dropdown */}
+                    <div className="space-y-1.5">
+                      <Label>പഞ്ചായത്ത് / Panchayath *</Label>
+                      <Select
+                        value={form.panchayath_id}
+                        onValueChange={(val) => {
+                          const matched = panchayaths.find((p) => p.id === val);
+                          setForm({
+                            ...form,
+                            panchayath_id: val,
+                            district: matched?.district || form.district,
+                          });
+                        }}
+                        disabled={loadingPanchayaths || Boolean(panchayathLoadError) || panchayaths.length === 0}
+                      >
+                        <SelectTrigger>
+                          <SelectValue
+                            placeholder={
+                              loadingPanchayaths
+                                ? "Loading Panchayaths..."
+                                : panchayathLoadError
+                                  ? "Panchayaths unavailable"
+                                  : panchayaths.length === 0
+                                    ? "No active Panchayaths"
+                                    : "Select Panchayath"
+                            }
+                          />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {panchayaths.map((p) => (
+                            <SelectItem key={p.id} value={p.id}>
+                              {p.name} ({p.district})
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      {panchayathLoadError && (
+                        <p role="alert" className="text-sm text-destructive">
+                          {panchayathLoadError}
+                        </p>
+                      )}
+                      {!loadingPanchayaths && !panchayathLoadError && panchayaths.length === 0 && (
+                        <p role="status" className="text-sm text-muted-foreground">
+                          No active Panchayaths are available yet. Please contact an administrator.
+                        </p>
+                      )}
+                    </div>
 
-    {/* Ward Number */}
-    <div className="space-y-1.5">
-      <Label>വാർഡ് നമ്പർ / Ward Number *</Label>
-      <Input
-        type="number"
-        min={1}
-        max={100}
-        value={form.ward_number}
-        onChange={(e) => setForm({ ...form, ward_number: e.target.value })}
-        required
-      />
-    </div>
-  </div>
-</div>
-
+                    {/* Ward Number */}
+                    <div className="space-y-1.5">
+                      <Label>വാർഡ് നമ്പർ / Ward Number *</Label>
+                      <Input
+                        type="number"
+                        min={1}
+                        max={100}
+                        value={form.ward_number}
+                        onChange={(e) => setForm({ ...form, ward_number: e.target.value })}
+                        required
+                      />
+                    </div>
+                  </div>
+                </div>
 
                 {/* Section 03: Educational Qualification */}
                 <div className="rounded-lg border p-4 space-y-4">
@@ -583,17 +599,25 @@ Preferences: ${form.job_preferences.join(", ")}`;
                   <h3 className="font-semibold text-sm text-primary border-b pb-1">
                     04. ജോലി താൽപര്യങ്ങൾ / Job Preferences
                   </h3>
-                  <p className="text-xs text-muted-foreground">ഒന്നിൽ കൂടുതൽ തിരഞ്ഞെടുക്കാം വരുമാനസാധ്യത വർദ്ധിപ്പിക്കാം  / Select all applicable</p>
+                  <p className="text-xs text-muted-foreground">
+                    ഒന്നിൽ കൂടുതൽ തിരഞ്ഞെടുക്കാം വരുമാനസാധ്യത വർദ്ധിപ്പിക്കാം / Select all applicable
+                  </p>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                    {jobCategoriesList.map((cat) => (
-                      <label key={cat.id} className="flex items-center space-x-2 text-sm cursor-pointer p-1.5 rounded hover:bg-muted/50">
+                    {jobCategoriesToDisplay.map((cat) => (
+                      <label
+                        key={cat.id}
+                        className="flex items-center space-x-2 text-sm cursor-pointer p-1.5 rounded hover:bg-muted/50"
+                      >
                         <Checkbox
                           checked={form.job_preferences.includes(cat.id)}
                           onCheckedChange={(checked) => {
                             if (checked) {
                               setForm({ ...form, job_preferences: [...form.job_preferences, cat.id] });
                             } else {
-                              setForm({ ...form, job_preferences: form.job_preferences.filter((x) => x !== cat.id) });
+                              setForm({
+                                ...form,
+                                job_preferences: form.job_preferences.filter((x) => x !== cat.id),
+                              });
                             }
                           }}
                         />
